@@ -43,10 +43,16 @@ export function LoginForm() {
         return "Your Google email address is not verified by Google. Please verify your email with Google or sign in using a password.";
       case "OAuthSignin":
       case "OAuthCallback":
+      case "OAuthCallbackError":
       case "OAuthCreateAccount":
-        return "Google sign-in could not be completed. Please verify your Google credentials and try again.";
+      case "Callback":
+        return `Google sign-in could not be completed (${urlError}). Please verify your Google Client ID/Secret and Authorized Redirect URI (/api/auth/callback/google).`;
+      case "AccessDenied":
+        return "Google sign-in was denied (AccessDenied). If your Google OAuth app is in Testing mode, add this Gmail under Test Users in Google Cloud Console or publish the app.";
+      case "Configuration":
+        return "Authentication configuration error (Configuration). Please verify AUTH_SECRET, GOOGLE_CLIENT_ID, and GOOGLE_CLIENT_SECRET in your environment variables.";
       default:
-        return "Sign-in failed. Please check your credentials and try again.";
+        return `Sign-in failed (${urlError}). Please check your credentials and try again.`;
     }
   };
 
@@ -225,6 +231,7 @@ export function LoginForm() {
               id="email"
               type="email"
               required
+              suppressHydrationWarning
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@company.com"
@@ -253,6 +260,7 @@ export function LoginForm() {
                 id="password"
                 type={showPassword ? "text" : "password"}
                 required
+                suppressHydrationWarning
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"

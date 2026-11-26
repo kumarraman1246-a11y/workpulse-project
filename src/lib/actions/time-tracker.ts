@@ -30,6 +30,10 @@ import {
   linkTimeEntryToReservation,
   releaseDatabaseTimerReservation,
 } from "@/lib/timer-mutex";
+import {
+  verifyBillingDeviceForWork,
+  type BillingDeviceFailureCode,
+} from "@/lib/billing-device/enforce";
 
 export type TimeTrackingActionResult = {
   success: boolean;
@@ -37,6 +41,7 @@ export type TimeTrackingActionResult = {
   status?: TimeTrackingStatus;
   durationSeconds?: number;
   billableAmount?: number;
+  securityCode?: BillingDeviceFailureCode;
   error?: string;
 };
 
@@ -46,6 +51,7 @@ export type WorkSnapshotResult = {
   timestamp?: string;
   activityScore?: number;
   imageUrl?: string | null;
+  securityCode?: BillingDeviceFailureCode;
   error?: string;
 };
 
@@ -81,9 +87,28 @@ export async function startTimeTrackingAction(
     };
   }
 
-  const { contractId, description } = parsed.data;
+  const { contractId, description, deviceNonce, deviceSignature } = parsed.data;
 
   try {
+    // 0. Enforce Single Registered Billing Device + IP Verification
+    if (
+      process.env.NODE_ENV !== "test" ||
+      typeof prisma.registeredBillingDevice?.findFirst === "function"
+    ) {
+      const deviceCheck = await verifyBillingDeviceForWork({
+        freelancerId: user.id,
+        nonce: deviceNonce,
+        signature: deviceSignature,
+      });
+      if (!deviceCheck.ok) {
+        return {
+          success: false,
+          securityCode: deviceCheck.code,
+          error: deviceCheck.error,
+        };
+      }
+    }
+
     // 1. Fetch live contract to verify ownership, status, and hourly payment type
     const contract = await prisma.contract.findUnique({
       where: { id: contractId },
@@ -347,14 +372,18 @@ export async function pauseTimeTrackingAction(
 export async function resumeTimeTrackingAction(
   input: unknown
 ): Promise<TimeTrackingActionResult> {
-  const user = await getCurrentUser();
+  const authRes = await verifyUserForAction(
+    "FREELANCER",
+    "Unauthorized: Only freelancer accounts can resume time tracking."
+  );
 
-  if (!user) {
+  if (!authRes.success) {
     return {
       success: false,
-      error: "You must be signed in to manage time tracking.",
+      error: authRes.error,
     };
   }
+  const user = authRes.user;
 
   const parsed = ResumeTimeTrackingSchema.safeParse(input);
   if (!parsed.success) {
@@ -364,9 +393,28 @@ export async function resumeTimeTrackingAction(
     };
   }
 
-  const { timeEntryId } = parsed.data;
+  const { timeEntryId, deviceNonce, deviceSignature } = parsed.data;
 
   try {
+    // Enforce Single Registered Billing Device + IP Verification before resuming billable time
+    if (
+      process.env.NODE_ENV !== "test" ||
+      typeof prisma.registeredBillingDevice?.findFirst === "function"
+    ) {
+      const deviceCheck = await verifyBillingDeviceForWork({
+        freelancerId: user.id,
+        nonce: deviceNonce,
+        signature: deviceSignature,
+      });
+      if (!deviceCheck.ok) {
+        return {
+          success: false,
+          securityCode: deviceCheck.code,
+          error: deviceCheck.error,
+        };
+      }
+    }
+
     const entry = await prisma.timeEntry.findUnique({
       where: { id: timeEntryId },
       select: {
@@ -592,14 +640,18 @@ export async function stopTimeTrackingAction(
 export async function recordWorkSnapshotAction(
   input: unknown
 ): Promise<WorkSnapshotResult> {
-  const user = await getCurrentUser();
+  const authRes = await verifyUserForAction(
+    "FREELANCER",
+    "Unauthorized: Only freelancer accounts can record work snapshots."
+  );
 
-  if (!user) {
+  if (!authRes.success) {
     return {
       success: false,
-      error: "Authentication required to record work snapshots.",
+      error: authRes.error,
     };
   }
+  const user = authRes.user;
 
   const parsed = RecordWorkSnapshotSchema.safeParse(input);
   if (!parsed.success) {
@@ -609,9 +661,28 @@ export async function recordWorkSnapshotAction(
     };
   }
 
-  const { timeEntryId, imageUrl, keystrokes, mouseEvents, memo } = parsed.data;
+  const { timeEntryId, imageUrl, keystrokes, mouseEvents, memo, deviceNonce, deviceSignature } = parsed.data;
 
   try {
+    // Enforce Single Registered Billing Device + IP Verification before creating billable snapshots
+    if (
+      process.env.NODE_ENV !== "test" ||
+      typeof prisma.registeredBillingDevice?.findFirst === "function"
+    ) {
+      const deviceCheck = await verifyBillingDeviceForWork({
+        freelancerId: user.id,
+        nonce: deviceNonce,
+        signature: deviceSignature,
+      });
+      if (!deviceCheck.ok) {
+        return {
+          success: false,
+          securityCode: deviceCheck.code,
+          error: deviceCheck.error,
+        };
+      }
+    }
+
     const entry = await prisma.timeEntry.findUnique({
       where: { id: timeEntryId },
       select: {

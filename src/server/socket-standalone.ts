@@ -87,7 +87,7 @@ const server = http.createServer((req, res) => {
     req.on("end", () => {
       try {
         const payload = JSON.parse(body);
-        const { conversationId, message, counterpartyId, secret, contractId, milestoneId, status } = payload;
+        const { conversationId, message, counterpartyId, secret, contractId, milestoneId, status, notification } = payload;
 
         // Verify secret token for internal communication (supports production, fallback, and dedicated secrets)
         const isAuthorizedSecret =
@@ -99,6 +99,14 @@ const server = http.createServer((req, res) => {
         if (!isAuthorizedSecret) {
           res.writeHead(401, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ success: false, error: "Unauthorized" }));
+          return;
+        }
+
+        // Real-Time In-App Notification Broadcast
+        if (notification && notification.userId && ioInstance) {
+          ioInstance.to(`user:${notification.userId}`).emit("notification:new", notification);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ success: true, notificationId: notification.id }));
           return;
         }
 

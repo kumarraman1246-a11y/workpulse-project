@@ -877,7 +877,17 @@ async function consolidateConversationsForUser(userId: string) {
           }
         }
 
-        // 4. Safely delete the redundant conversation
+        // 4. Update any notification links referencing the duplicate conversation
+        if (prisma.notification?.updateMany) {
+          try {
+            await prisma.notification.updateMany({
+              where: { link: `/messages?conversationId=${dup.id}` },
+              data: { link: `/messages?conversationId=${canonical.id}` },
+            });
+          } catch {}
+        }
+
+        // 5. Safely delete the redundant conversation
         if (prisma.conversation.delete) {
           try {
             await prisma.conversation.delete({
@@ -915,6 +925,7 @@ export interface GetConversationsOptions {
   limit?: number;
   cursor?: string;
   page?: number;
+  includeConversationId?: string;
 }
 
 export interface GetMessagesOptions {
@@ -961,7 +972,7 @@ export async function getConversationsAction(
     };
   }
 
-  const { limit = 50, cursor, page } = parsed.data;
+  const { limit = 50, cursor, page, includeConversationId } = parsed.data;
   const safeLimit = Math.min(Math.max(limit, 1), 100);
 
   try {
@@ -1103,10 +1114,16 @@ export async function getConversationsAction(
     const baseConversations = hasMore ? rawConversations.slice(0, safeLimit) : rawConversations;
     const nextCursor = hasMore ? baseConversations[baseConversations.length - 1]?.id ?? null : null;
 
-    // Strictly guarantee 1 conversation entry per counterparty user
+    // Strictly guarantee 1 conversation entry per counterparty user,
+    // and hide empty (0-message) PRE_HIRE threads unless explicitly opened by the initiator
     const seenCounterparties = new Set<string>();
     const conversations = [];
     for (const c of baseConversations) {
+      const isEmptyPreHire =
+        c.type === "PRE_HIRE" && (!c.messages || c.messages.length === 0);
+      if (isEmptyPreHire && c.id !== includeConversationId) {
+        continue;
+      }
       const counterpartyId = user.id === c.clientId ? c.freelancerId : c.clientId;
       if (!seenCounterparties.has(counterpartyId)) {
         seenCounterparties.add(counterpartyId);

@@ -67,7 +67,9 @@ export function MessagingLayout({
     isRefreshingRef.current = true;
     lastRefreshTimeRef.current = now;
     try {
-      const res = await getConversationsAction();
+      const res = await getConversationsAction(
+        activeConvIdRef.current ? { includeConversationId: activeConvIdRef.current } : undefined
+      );
       if (res.success && res.conversations) {
         setConversations(res.conversations);
         return res.conversations;
@@ -232,12 +234,15 @@ export function MessagingLayout({
     };
   }, [refreshConversations]);
 
-  // Sync selectedId with query param changes (e.g. browser back/forward buttons)
+  // Sync selectedId with query param changes (e.g. notification clicks or browser back/forward)
   useEffect(() => {
     if (queryConvId) {
       setSelectedId(queryConvId);
+      if (!conversations.some((c) => c.id === queryConvId)) {
+        refreshConversations();
+      }
     }
-  }, [queryConvId]);
+  }, [queryConvId, conversations, refreshConversations]);
 
   // Derive active conversation ID from:
   // 1. Direct local selection (user clicked in list)
@@ -255,9 +260,10 @@ export function MessagingLayout({
     contractMatchedId ||
     initialActiveConversationId;
 
-  // Strict isolation check: candidateId must belong to this user's conversation list
+  // Strict isolation check: allow queryConvId while list refreshes, otherwise verify membership
   const activeConversationId =
-    candidateId && conversations.some((c) => c.id === candidateId)
+    candidateId &&
+    (conversations.some((c) => c.id === candidateId) || candidateId === queryConvId)
       ? candidateId
       : conversations.length > 0
       ? conversations[0].id

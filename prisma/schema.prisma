@@ -167,6 +167,7 @@ model User {
   receivedInvitations InterviewInvitation[] @relation("ReceivedInvitations")
   sentOffers          HiringOffer[]         @relation("ClientOffers")
   receivedOffers      HiringOffer[]         @relation("FreelancerOffers")
+  billingDevices      RegisteredBillingDevice[] @relation("FreelancerBillingDevices")
 
   @@index([role, roleSelected])
   @@index([role, isAvailable])
@@ -770,5 +771,102 @@ type SavedSearch {
   alertsEnabled Boolean  @default(true)
   createdAt     DateTime @default(now())
 }
+
+// ============================================================================
+// Single Registered Device Billing Security & IP Verification
+// ============================================================================
+
+enum BillingDeviceStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum BillingVerificationType {
+  IP_CHANGE
+  DEVICE_REPLACEMENT
+}
+
+enum BillingSecurityEventType {
+  DEVICE_REGISTERED
+  DEVICE_VERIFICATION_COMPLETED
+  IP_CHANGED
+  IP_REVERIFICATION_SUCCESS
+  IP_REVERIFICATION_FAILED
+  UNRECOGNIZED_DEVICE_ATTEMPT
+  DEVICE_REVOKED
+  DEVICE_REPLACED
+  BILLING_START_REJECTED
+}
+
+model RegisteredBillingDevice {
+  id                   String              @id @default(auto()) @map("_id") @db.ObjectId
+  freelancerId         String              @db.ObjectId
+  freelancer           User                @relation("FreelancerBillingDevices", fields: [freelancerId], references: [id], onDelete: Cascade)
+  // Set to freelancerId while ACTIVE, and "revoked:<unique>" when REVOKED to enforce at most 1 ACTIVE device at DB level
+  activeKey            String              @unique
+  publicKey            String
+  publicKeyFingerprint String
+  deviceLabel          String
+  status               BillingDeviceStatus @default(ACTIVE)
+  registeredIp         String
+  ipFamily             String
+  registeredAt         DateTime            @default(now())
+  lastVerifiedAt       DateTime            @default(now())
+  lastSeenAt           DateTime            @default(now())
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  @@index([freelancerId, status])
+  @@map("registered_billing_devices")
+}
+
+model BillingDeviceChallenge {
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  freelancerId String    @db.ObjectId
+  nonce        String    @unique
+  purpose      String
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([freelancerId, expiresAt])
+  @@map("billing_device_challenges")
+}
+
+model BillingDeviceVerification {
+  id                 String                  @id @default(auto()) @map("_id") @db.ObjectId
+  freelancerId       String                  @db.ObjectId
+  deviceId           String?                 @db.ObjectId
+  verificationType   BillingVerificationType
+  otpHash            String
+  targetIp           String?
+  targetIpFamily     String?
+  pendingPublicKey   String?
+  pendingDeviceLabel String?
+  expiresAt          DateTime
+  attempts           Int                     @default(0)
+  verifiedAt         DateTime?
+  createdAt          DateTime                @default(now())
+
+  @@index([freelancerId, verificationType, verifiedAt])
+  @@index([expiresAt])
+  @@map("billing_device_verifications")
+}
+
+model BillingSecurityAuditLog {
+  id           String                   @id @default(auto()) @map("_id") @db.ObjectId
+  freelancerId String                   @db.ObjectId
+  deviceId     String?                  @db.ObjectId
+  eventType    BillingSecurityEventType
+  previousIp   String?
+  currentIp    String?
+  detail       String?
+  success      Boolean
+  createdAt    DateTime                 @default(now())
+
+  @@index([freelancerId, createdAt])
+  @@map("billing_security_audit_logs")
+}
+
 
 

@@ -7,7 +7,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { Role } from "@/types";
 
-const authSecret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+const authSecret = (process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET)?.trim();
 
 if (process.env.NODE_ENV === "production" && !authSecret) {
   throw new Error(
@@ -28,10 +28,12 @@ const resolvedSecret =
     ? "workpulse-marketplace-local-development-secret-key-32chars"
     : undefined);
 
-const googleClientId =
-  process.env.GOOGLE_CLIENT_ID || process.env.AUTH_GOOGLE_ID || "";
-const googleClientSecret =
-  process.env.GOOGLE_CLIENT_SECRET || process.env.AUTH_GOOGLE_SECRET || "";
+const googleClientId = (
+  process.env.GOOGLE_CLIENT_ID || process.env.AUTH_GOOGLE_ID || ""
+).trim();
+const googleClientSecret = (
+  process.env.GOOGLE_CLIENT_SECRET || process.env.AUTH_GOOGLE_SECRET || ""
+).trim();
 
 const CredentialsSchema = z.object({
   email: z.string().email(),

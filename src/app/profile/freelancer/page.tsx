@@ -10,6 +10,7 @@ import {
   FreelancerProfileInitialData,
 } from "@/components/profile/FreelancerProfileForm";
 import { ChangePasswordSection } from "@/components/profile/ChangePasswordSection";
+import { BillingDeviceSecuritySection } from "@/components/profile/BillingDeviceSecuritySection";
 
 export const metadata: Metadata = {
   title: "Freelancer Profile Settings | WorkPulse",
@@ -102,7 +103,8 @@ async function FreelancerProfileContent() {
   return (
     <div className="space-y-10">
       <FreelancerProfileForm initialData={initialData} />
-      <div className="w-full px-4 sm:px-6 lg:px-8 pb-16">
+      <div className="w-full px-4 sm:px-6 lg:px-8 space-y-8 pb-16">
+        <BillingDeviceSecuritySection />
         <ChangePasswordSection />
       </div>
     </div>

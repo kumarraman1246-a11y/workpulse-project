@@ -64,8 +64,10 @@ async function MessagesContent({ searchParams }: MessagesPageProps) {
     }
   }
 
-  // Fetch all user conversations
-  const conversationsRes = await getConversationsAction();
+  // Fetch all user conversations (preserve explicitly requested conversationId even if 0-message pre-hire)
+  const conversationsRes = await getConversationsAction(
+    activeConversationId ? { includeConversationId: activeConversationId } : undefined
+  );
   const conversations = conversationsRes.conversations || [];
   const inboxError = !conversationsRes.success ? conversationsRes.error : null;
 

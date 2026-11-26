@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useTransition, useCallback } from "react";
+import Link from "next/link";
 import {
   startTimeTrackingAction,
   pauseTimeTrackingAction,
@@ -9,6 +10,16 @@ import {
   recordWorkSnapshotAction,
   getActiveTimeEntryAction,
 } from "@/lib/actions/time-tracker";
+import {
+  issueBillingChallengeAction,
+  requestBillingVerificationOtpAction,
+  verifyIpChangeOtpAction,
+} from "@/lib/actions/billing-device";
+import {
+  getExistingDeviceKeyInfo,
+  signBillingChallenge,
+} from "@/lib/billing-device/client-crypto";
+import type { BillingDeviceFailureCode } from "@/lib/billing-device/enforce";
 import { TimeTrackingStatus } from "@prisma/client";
 
 interface FreelancerTimeTrackerWidgetProps {
@@ -64,8 +75,42 @@ export function FreelancerTimeTrackerWidget({
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [securityRestriction, setSecurityRestriction] = useState<BillingDeviceFailureCode | null>(null);
+  const [ipOtpSent, setIpOtpSent] = useState(false);
+  const [ipOtpInput, setIpOtpInput] = useState("");
+  const [isVerifyingIp, setIsVerifyingIp] = useState(false);
   const [isLoadingSession, setIsLoadingSession] = useState(true);
   const [isPending, startTransition] = useTransition();
+
+  const acquireSignedBillingProof = useCallback(async (): Promise<{
+    deviceNonce?: string;
+    deviceSignature?: string;
+  }> => {
+    try {
+      const keyInfo = await getExistingDeviceKeyInfo();
+      if (!keyInfo.available || !keyInfo.hasKey) {
+        return {};
+      }
+      const challenge = await issueBillingChallengeAction("BILLING_ACTION");
+      if (!challenge.success || !challenge.nonce || !challenge.freelancerId) {
+        return {};
+      }
+      const signed = await signBillingChallenge(
+        challenge.nonce,
+        "BILLING_ACTION",
+        challenge.freelancerId
+      );
+      if (!signed) {
+        return {};
+      }
+      return {
+        deviceNonce: challenge.nonce,
+        deviceSignature: signed.signatureBase64,
+      };
+    } catch {
+      return {};
+    }
+  }, []);
 
   // Screen sharing consent & capture state
   const [screenShareActive, setScreenShareActive] = useState(false);
@@ -425,17 +470,20 @@ export function FreelancerTimeTrackerWidget({
       }
 
       try {
+        const proof = await acquireSignedBillingProof();
         const res = await recordWorkSnapshotAction({
           timeEntryId: activeEntryId,
           imageUrl,
           keystrokes: 25,
           mouseEvents: 40,
           memo: descriptionRef.current || "Active work interval",
+          ...proof,
         });
 
         if (!isMountedRef.current) return;
 
         if (res.success) {
+          setSecurityRestriction(null);
           setSuccessNotice(
             isManual
               ? (imageUrl ? "Manual activity snapshot recorded successfully." : "Manual activity snapshot recorded (activity metrics only).")
@@ -446,6 +494,9 @@ export function FreelancerTimeTrackerWidget({
           }, 3500);
           onSessionUpdatedRef.current?.();
         } else {
+          if (res.securityCode) {
+            setSecurityRestriction(res.securityCode);
+          }
           setErrorMessage(res.error || "Failed to record snapshot.");
         }
       } catch (err) {
@@ -463,7 +514,7 @@ export function FreelancerTimeTrackerWidget({
         }
       }
     },
-    [activeEntryId, status, isStorageConfigured, stopScreenStream]
+    [activeEntryId, status, isStorageConfigured, stopScreenStream, acquireSignedBillingProof]
   );
 
   useEffect(() => {
@@ -504,6 +555,7 @@ export function FreelancerTimeTrackerWidget({
   const handleStart = async () => {
     setErrorMessage(null);
     setSuccessNotice(null);
+    setSecurityRestriction(null);
 
     // Proactively request screen sharing permission if supported and not active
     if (isScreenCaptureSupported && !screenShareActive) {
@@ -511,12 +563,17 @@ export function FreelancerTimeTrackerWidget({
     }
 
     startTransition(async () => {
+      const proof = await acquireSignedBillingProof();
       const res = await startTimeTrackingAction({
         contractId,
         description: description || undefined,
+        ...proof,
       });
 
       if (!res.success) {
+        if (res.securityCode) {
+          setSecurityRestriction(res.securityCode);
+        }
         setErrorMessage(res.error || "Failed to start time tracking.");
         return;
       }
@@ -563,6 +620,7 @@ export function FreelancerTimeTrackerWidget({
     if (!activeEntryId) return;
     setErrorMessage(null);
     setSuccessNotice(null);
+    setSecurityRestriction(null);
 
     // Prompt for screen sharing reactivation if supported and not active
     if (isScreenCaptureSupported && !screenShareActive) {
@@ -570,8 +628,15 @@ export function FreelancerTimeTrackerWidget({
     }
 
     startTransition(async () => {
-      const res = await resumeTimeTrackingAction({ timeEntryId: activeEntryId });
+      const proof = await acquireSignedBillingProof();
+      const res = await resumeTimeTrackingAction({
+        timeEntryId: activeEntryId,
+        ...proof,
+      });
       if (!res.success) {
+        if (res.securityCode) {
+          setSecurityRestriction(res.securityCode);
+        }
         setErrorMessage(res.error || "Failed to resume tracking.");
         return;
       }
@@ -795,6 +860,105 @@ export function FreelancerTimeTrackerWidget({
           </p>
         </div>
       </div>
+
+      {securityRestriction === "IP_VERIFICATION_REQUIRED" && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/90 p-4 dark:border-amber-900/50 dark:bg-amber-950/30 space-y-3">
+          <div>
+            <p className="text-xs font-extrabold text-amber-900 dark:text-amber-200">
+              Network verification required
+            </p>
+            <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
+              Your registered device is being used from a different network. Verify your account to continue hourly billing.
+            </p>
+          </div>
+          {!ipOtpSent ? (
+            <button
+              type="button"
+              disabled={isVerifyingIp}
+              onClick={async () => {
+                setIsVerifyingIp(true);
+                setErrorMessage(null);
+                const res = await requestBillingVerificationOtpAction({
+                  verificationType: "IP_CHANGE",
+                });
+                setIsVerifyingIp(false);
+                if (res.success) {
+                  setIpOtpSent(true);
+                  setSuccessNotice(res.message || "Verification code sent to your email.");
+                } else {
+                  setErrorMessage(res.error || "Failed to send verification code.");
+                }
+              }}
+              className="rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-500 disabled:opacity-50 transition"
+            >
+              {isVerifyingIp ? "Sending..." : "Send Email Verification Code"}
+            </button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={ipOtpInput}
+                onChange={(e) => setIpOtpInput(e.target.value.replace(/\D/g, ""))}
+                placeholder="6-digit code"
+                className="w-36 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-mono tracking-widest text-zinc-900 dark:border-amber-800 dark:bg-zinc-900 dark:text-white"
+              />
+              <button
+                type="button"
+                disabled={isVerifyingIp || ipOtpInput.length !== 6}
+                onClick={async () => {
+                  setIsVerifyingIp(true);
+                  setErrorMessage(null);
+                  const proof = await acquireSignedBillingProof();
+                  if (!proof.deviceNonce || !proof.deviceSignature) {
+                    setIsVerifyingIp(false);
+                    setErrorMessage("Registered device key unavailable in this browser.");
+                    return;
+                  }
+                  const res = await verifyIpChangeOtpAction({
+                    otp: ipOtpInput.trim(),
+                    nonce: proof.deviceNonce,
+                    signature: proof.deviceSignature,
+                  });
+                  setIsVerifyingIp(false);
+                  if (res.success) {
+                    setSecurityRestriction(null);
+                    setIpOtpSent(false);
+                    setIpOtpInput("");
+                    setSuccessNotice("Network verified! You can now start or resume hourly billing.");
+                  } else {
+                    setErrorMessage(res.error || "Network verification failed.");
+                  }
+                }}
+                className="rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50 transition"
+              >
+                {isVerifyingIp ? "Verifying..." : "Verify Network"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {(securityRestriction === "DEVICE_NOT_REGISTERED" ||
+        securityRestriction === "UNRECOGNIZED_DEVICE") && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50/90 p-4 dark:border-rose-900/50 dark:bg-rose-950/30 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-extrabold text-rose-900 dark:text-rose-200">
+              Billing restricted
+            </p>
+            <p className="text-xs text-rose-800 dark:text-rose-300 mt-0.5">
+              This device is not registered for hourly billing on your account. Please use your registered device or complete secure device verification.
+            </p>
+          </div>
+          <Link
+            href="/profile/freelancer#billing-device-security"
+            className="rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-600 transition shrink-0"
+          >
+            Manage Billing Device →
+          </Link>
+        </div>
+      )}
 
       {/* Interactive Controls */}
       <div className="flex flex-wrap items-center gap-3 pt-2">

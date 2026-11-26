@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
 import { MarkNotificationSchema } from "@/lib/validations/message";
 import { Prisma, NotificationType } from "@prisma/client";
+import { broadcastNotificationToSocketServer } from "@/lib/socket/broadcast";
 
 export type NotificationActionResult = {
   success: boolean;
@@ -246,7 +247,7 @@ export async function createNotificationSafe(params: {
     // 1. Database-enforced atomic idempotency if key is provided
     if (params.idempotencyKey) {
       try {
-        await prisma.notification.create({
+        const created = await prisma.notification.create({
           data: {
             userId: params.userId,
             type: params.type,
@@ -256,6 +257,16 @@ export async function createNotificationSafe(params: {
             idempotencyKey: params.idempotencyKey,
           },
         });
+        broadcastNotificationToSocketServer({
+          id: created.id,
+          userId: created.userId,
+          type: created.type,
+          title: created.title,
+          message: created.message,
+          link: created.link,
+          read: created.read,
+          createdAt: created.createdAt.toISOString(),
+        }).catch(() => {});
         return true;
       } catch (err) {
         // Absorb ONLY duplicate key errors confirmed to belong to the idempotency key unique constraint
@@ -290,7 +301,7 @@ export async function createNotificationSafe(params: {
       }
     }
 
-    await prisma.notification.create({
+    const created = await prisma.notification.create({
       data: {
         userId: params.userId,
         type: params.type,
@@ -299,6 +310,16 @@ export async function createNotificationSafe(params: {
         link: params.link,
       },
     });
+    broadcastNotificationToSocketServer({
+      id: created.id,
+      userId: created.userId,
+      type: created.type,
+      title: created.title,
+      message: created.message,
+      link: created.link,
+      read: created.read,
+      createdAt: created.createdAt.toISOString(),
+    }).catch(() => {});
     return true;
   } catch (err) {
     const errName = err instanceof Error ? err.name : "UnknownError";

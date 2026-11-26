@@ -39,6 +39,18 @@ export interface ServerToClientEvents {
     status?: string;
   }) => void;
 
+  // Real-time in-app notification push
+  "notification:new": (notification: {
+    id: string;
+    userId: string;
+    type: string;
+    title: string;
+    message: string;
+    link?: string | null;
+    read: boolean;
+    createdAt: string;
+  }) => void;
+
   // Error notifications
   "socket:error": (payload: { message: string; code?: string }) => void;
 }

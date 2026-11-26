@@ -3,8 +3,6 @@
 import { useState, useEffect, useRef, useCallback, Suspense, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { signOut as nextAuthSignOut } from "next-auth/react";
-import { logoutUser } from "@/lib/actions/auth";
 import { SessionUser } from "@/lib/session";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { Avatar } from "@/components/ui/Avatar";
@@ -585,13 +583,12 @@ export function Navbar({ user }: NavbarProps) {
     }, 40);
   };
 
-  const handleSignOut = async () => {
+  const handleSignOut = () => {
     if (isSigningOutRef.current) return;
     isSigningOutRef.current = true;
     setIsSigningOut(true);
     closeMenu();
     disconnectSocket();
-    setLiveUser(null);
     dispatch(clearCredentials());
     if (typeof window !== "undefined") {
       try {
@@ -600,22 +597,14 @@ export function Navbar({ user }: NavbarProps) {
       } catch {
         // Safe cleanup
       }
-    }
 
-    try {
-      await logoutUser();
-    } catch (err) {
-      console.warn("[WorkPulse SignOut] Notice from logoutUser action:", err);
-    }
-
-    try {
-      await nextAuthSignOut({ redirect: false });
-    } catch (err) {
-      console.warn("[WorkPulse SignOut] Notice from nextAuthSignOut:", err);
-    }
-
-    if (typeof window !== "undefined") {
-      window.location.replace("/");
+      // Submit a single top-level POST navigation to /api/auth/logout so cookies are cleared
+      // and the browser redirects immediately to "/" without leaving the Navbar/page out of sync.
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = "/api/auth/logout";
+      document.body.appendChild(form);
+      form.submit();
     }
   };
 

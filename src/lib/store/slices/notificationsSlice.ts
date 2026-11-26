@@ -41,11 +41,21 @@ export const notificationsSlice = createSlice({
       state.lastFetchedAt = Date.now();
       state.status = "succeeded";
     },
+    addNotification: (state, action: PayloadAction<ReduxNotificationItem>) => {
+      const exists = state.items.some((item) => item.id === action.payload.id);
+      if (!exists) {
+        state.items.unshift(action.payload);
+        if (!action.payload.read) {
+          state.unreadCount += 1;
+        }
+      }
+    },
     markAsRead: (state, action: PayloadAction<string>) => {
       const target = state.items.find((item) => item.id === action.payload);
       if (target && !target.read) {
         target.read = true;
         state.unreadCount = Math.max(0, state.unreadCount - 1);
+        state.lastFetchedAt = Date.now();
       }
     },
     markAllAsRead: (state) => {
@@ -53,6 +63,7 @@ export const notificationsSlice = createSlice({
         item.read = true;
       });
       state.unreadCount = 0;
+      state.lastFetchedAt = Date.now();
     },
     setLoading: (state, action: PayloadAction<boolean>) => {
       state.status = action.payload ? "loading" : "idle";
@@ -62,6 +73,7 @@ export const notificationsSlice = createSlice({
 
 export const {
   setNotifications,
+  addNotification,
   markAsRead,
   markAllAsRead,
   setLoading,

@@ -40,6 +40,11 @@ export const GetConversationsSchema = z.object({
     .regex(OBJECT_ID_REGEX, "Invalid cursor format. Expected a 24-character hexadecimal ObjectId")
     .optional(),
   page: z.coerce.number().min(1).optional(),
+  includeConversationId: z
+    .string()
+    .trim()
+    .regex(OBJECT_ID_REGEX, "Invalid conversation ID format")
+    .optional(),
 });
 
 export type GetConversationsInput = z.infer<typeof GetConversationsSchema>;

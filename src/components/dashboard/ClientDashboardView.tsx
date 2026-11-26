@@ -369,6 +369,7 @@ export function ClientDashboardView({
           </div>
           <button
             type="button"
+            suppressHydrationWarning
             onClick={() => setShowPostedNotice(false)}
             className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-xs font-bold transition shrink-0"
             aria-label="Dismiss banner"
@@ -460,6 +461,7 @@ export function ClientDashboardView({
         <div className="flex flex-wrap gap-2 sm:gap-6 text-xs font-bold">
           <button
             type="button"
+            suppressHydrationWarning
             onClick={() => handleTabChange("JOBS")}
             className={`pb-3 transition border-b-2 ${
               activeTab === "JOBS"
@@ -471,6 +473,7 @@ export function ClientDashboardView({
           </button>
           <button
             type="button"
+            suppressHydrationWarning
             onClick={() => handleTabChange("PROPOSALS")}
             className={`pb-3 transition border-b-2 ${
               activeTab === "PROPOSALS"
@@ -482,6 +485,7 @@ export function ClientDashboardView({
           </button>
           <button
             type="button"
+            suppressHydrationWarning
             onClick={() => handleTabChange("CONTRACTS")}
             className={`pb-3 transition border-b-2 ${
               activeTab === "CONTRACTS"
@@ -493,6 +497,7 @@ export function ClientDashboardView({
           </button>
           <button
             type="button"
+            suppressHydrationWarning
             onClick={() => handleTabChange("OFFERS")}
             className={`pb-3 transition border-b-2 ${
               activeTab === "OFFERS"
@@ -504,6 +509,7 @@ export function ClientDashboardView({
           </button>
           <button
             type="button"
+            suppressHydrationWarning
             onClick={() => handleTabChange("TALENT")}
             className={`pb-3 transition border-b-2 ${
               activeTab === "TALENT"
@@ -528,6 +534,7 @@ export function ClientDashboardView({
                   <button
                     key={status}
                     type="button"
+                    suppressHydrationWarning
                     onClick={() => handleStatusFilter(status)}
                     className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
                       isSelected
@@ -544,6 +551,7 @@ export function ClientDashboardView({
             <form onSubmit={handleSearchSubmit} className="flex gap-2">
               <input
                 type="text"
+                suppressHydrationWarning
                 placeholder="Search jobs..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
@@ -551,6 +559,7 @@ export function ClientDashboardView({
               />
               <button
                 type="submit"
+                suppressHydrationWarning
                 className="rounded-xl bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 transition"
               >
                 Search
@@ -582,7 +591,7 @@ export function ClientDashboardView({
                 const isHourly = job.type.toUpperCase() === "HOURLY";
                 const formattedBudget = isHourly
                   ? `$${job.hourlyMin ?? 0} - $${job.hourlyMax ?? 0} / hr`
-                  : `$${job.budget?.toLocaleString() ?? 0} Fixed`;
+                  : `$${job.budget?.toLocaleString("en-US") ?? 0} Fixed`;
                 const isUpdating = Boolean(updatingJobIds[job.id]);
                 const isJustPosted = Boolean(
                   postedJobId && (postedJobId === job.id || (postedJobId === "true" && idx === 0))
@@ -648,6 +657,7 @@ export function ClientDashboardView({
                         {job.status === "OPEN" && (
                           <button
                             type="button"
+                            suppressHydrationWarning
                             disabled={isUpdating}
                             aria-busy={isUpdating}
                             onClick={() => handleStatusUpdate(job.id, "PAUSED" as JobStatus)}
@@ -671,6 +681,7 @@ export function ClientDashboardView({
                         {job.status === "PAUSED" && (
                           <button
                             type="button"
+                            suppressHydrationWarning
                             disabled={isUpdating}
                             aria-busy={isUpdating}
                             onClick={() => handleStatusUpdate(job.id, "OPEN" as JobStatus)}
@@ -896,10 +907,11 @@ export function ClientDashboardView({
 
                   <div className="flex items-center justify-between pt-3 border-t border-zinc-100 dark:border-zinc-800 text-xs">
                     <span className="font-bold text-zinc-900 dark:text-white">
-                      ${o.amount.toLocaleString()} {o.type === "HOURLY" ? "/ hr" : "Fixed"}
+                      ${o.amount.toLocaleString("en-US")} {o.type === "HOURLY" ? "/ hr" : "Fixed"}
                     </span>
                     <button
                       type="button"
+                      suppressHydrationWarning
                       onClick={() => handleStartChat(o.freelancer.id)}
                       className="font-bold text-emerald-600 hover:underline dark:text-emerald-400"
                     >
@@ -979,6 +991,7 @@ export function ClientDashboardView({
                 <div className="grid grid-cols-2 gap-2 pt-3 border-t border-zinc-100 dark:border-zinc-800">
                   <button
                     type="button"
+                    suppressHydrationWarning
                     onClick={() => handleStartChat(f.id)}
                     className="rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] font-bold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 transition"
                   >
@@ -986,6 +999,7 @@ export function ClientDashboardView({
                   </button>
                   <button
                     type="button"
+                    suppressHydrationWarning
                     onClick={() => setHireFreelancer(f)}
                     className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-emerald-500 transition"
                   >
@@ -1003,6 +1017,7 @@ export function ClientDashboardView({
         <div className="mt-8 flex items-center justify-center gap-2">
           <button
             type="button"
+            suppressHydrationWarning
             disabled={currentPage <= 1 || isPending}
             onClick={() => handlePageChange(currentPage - 1)}
             className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 transition"
@@ -1014,6 +1029,7 @@ export function ClientDashboardView({
           </span>
           <button
             type="button"
+            suppressHydrationWarning
             disabled={currentPage >= totalPages || isPending}
             onClick={() => handlePageChange(currentPage + 1)}
             className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 transition"

@@ -6,20 +6,10 @@ const SECRET =
   process.env.NEXTAUTH_SECRET ||
   "workpulse-marketplace-local-development-secret-key-32chars";
 
-/**
- * Dispatches an internal HTTP broadcast to the Socket.IO standalone server.
- * Ensures real-time delivery to connected WebSocket clients even when messages
- * are created or persisted via Next.js Server Actions.
- */
-export async function broadcastMessageToSocketServer(
-  conversationId: string,
-  message: ChatMessageDto,
-  counterpartyId?: string
+async function postToSocketBroadcast(
+  payload: Record<string, unknown>,
+  logOnFailure = false
 ): Promise<boolean> {
-  if (!conversationId || !message) {
-    return false;
-  }
-
   try {
     const baseUrl =
       process.env.INTERNAL_SOCKET_URL ||
@@ -41,9 +31,7 @@ export async function broadcastMessageToSocketServer(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        conversationId,
-        message,
-        counterpartyId,
+        ...payload,
         secret: SECRET,
       }),
       signal: controller.signal,
@@ -52,13 +40,31 @@ export async function broadcastMessageToSocketServer(
     clearTimeout(timer);
     return res.ok;
   } catch (err) {
-    // Non-blocking: failure to reach socket server should never break database operations
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!msg.includes("abort")) {
-      console.warn("[WorkPulse Socket Broadcast Notice]: Socket server unreachable, falling back to database persistence:", msg);
+    if (logOnFailure) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes("abort")) {
+        console.warn("[WorkPulse Socket Broadcast Notice]: Socket server unreachable, falling back to database persistence:", msg);
+      }
     }
     return false;
   }
+}
+
+/**
+ * Dispatches an internal HTTP broadcast to the Socket.IO standalone server.
+ * Ensures real-time delivery to connected WebSocket clients even when messages
+ * are created or persisted via Next.js Server Actions.
+ */
+export async function broadcastMessageToSocketServer(
+  conversationId: string,
+  message: ChatMessageDto,
+  counterpartyId?: string
+): Promise<boolean> {
+  if (!conversationId || !message) {
+    return false;
+  }
+
+  return postToSocketBroadcast({ conversationId, message, counterpartyId }, true);
 }
 
 /**
@@ -75,40 +81,26 @@ export async function broadcastContractEventToSocketServer(
     return false;
   }
 
-  try {
-    const baseUrl =
-      process.env.INTERNAL_SOCKET_URL ||
-      process.env.SOCKET_SERVER_URL ||
-      process.env.NEXT_PUBLIC_SOCKET_URL ||
-      (process.env.VERCEL || process.env.NODE_ENV === "production"
-        ? "https://workplace-next-js.onrender.com"
-        : getSocketServerUrl());
+  return postToSocketBroadcast({ contractId, counterpartyId, milestoneId, status });
+}
 
-    const cleanBaseUrl = baseUrl.replace(/\/$/, "");
-    const endpoint = `${cleanBaseUrl}/api/socket/broadcast`;
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        contractId,
-        counterpartyId,
-        milestoneId,
-        status,
-        secret: SECRET,
-      }),
-      signal: controller.signal,
-    });
-
-    clearTimeout(timer);
-    return res.ok;
-  } catch {
+/**
+ * Dispatches a real-time in-app notification to the recipient's active Socket.IO user room.
+ */
+export async function broadcastNotificationToSocketServer(notification: {
+  id: string;
+  userId: string;
+  type: string;
+  title: string;
+  message: string;
+  link?: string | null;
+  read: boolean;
+  createdAt: string;
+}): Promise<boolean> {
+  if (!notification?.userId) {
     return false;
   }
+
+  return postToSocketBroadcast({ notification });
 }
 

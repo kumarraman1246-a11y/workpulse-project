@@ -114,6 +114,7 @@ export function MarketplaceSearch({ onSearch, categories = [] }: MarketplaceSear
           <input
             id={inputId}
             type="text"
+            suppressHydrationWarning
             value={query}
             onChange={(e) => handleSearch(e.target.value)}
             placeholder="Search by skill, role, or category (e.g. Next.js, Figma, SEO)..."
@@ -141,6 +142,7 @@ export function MarketplaceSearch({ onSearch, categories = [] }: MarketplaceSear
 
         <button
           type="submit"
+          suppressHydrationWarning
           className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl bg-emerald-600 px-7 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
         >
           Search Talent
@@ -175,6 +177,7 @@ export function MarketplaceSearch({ onSearch, categories = [] }: MarketplaceSear
             <button
               key={tag}
               type="button"
+              suppressHydrationWarning
               onClick={() => handleTagClick(tag)}
               className={`rounded-full px-3 py-1 font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                 isSelected

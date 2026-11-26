@@ -3,6 +3,11 @@ import { z } from "zod";
 
 export const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 
+const DeviceProofFields = {
+  deviceNonce: z.string().min(16).max(128).optional(),
+  deviceSignature: z.string().min(16).max(512).optional(),
+};
+
 export const StartTimeTrackingSchema = z.object({
   contractId: z
     .string()
@@ -11,6 +16,7 @@ export const StartTimeTrackingSchema = z.object({
     .string()
     .max(500, "Memo/description cannot exceed 500 characters.")
     .optional(),
+  ...DeviceProofFields,
 });
 
 export const PauseTimeTrackingSchema = z.object({
@@ -23,6 +29,7 @@ export const ResumeTimeTrackingSchema = z.object({
   timeEntryId: z
     .string()
     .regex(OBJECT_ID_REGEX, "Invalid time entry ID format."),
+  ...DeviceProofFields,
 });
 
 export const StopTimeTrackingSchema = z.object({
@@ -59,6 +66,7 @@ export const RecordWorkSnapshotSchema = z.object({
     .string()
     .max(500, "Memo cannot exceed 500 characters.")
     .optional(),
+  ...DeviceProofFields,
 });
 
 export const SubmitTimeEntriesSchema = z.object({

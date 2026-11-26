@@ -6,6 +6,7 @@ import Script from "next/script";
 import { Navbar, NavbarSkeleton, Footer } from "@/components";
 import { NavbarServer } from "@/components/layout/NavbarServer";
 import { StoreProvider } from "@/lib/store";
+import { ToastProvider } from "@/components/notifications/ToastProvider";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -31,15 +32,20 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-background text-foreground">
+      <body
+        suppressHydrationWarning
+        className="min-h-full flex flex-col bg-background text-foreground"
+      >
         <StoreProvider>
           <Suspense fallback={<NavbarSkeleton />}>
             <NavbarServer />
           </Suspense>
           <main className="flex-1 flex flex-col">{children}</main>
           <Footer />
+          <ToastProvider />
         </StoreProvider>
         <Script
           id="razorpay-checkout-sdk"

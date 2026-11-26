@@ -1,15 +1,17 @@
 "use client";
 
 import { useState, useEffect, useRef, useTransition, useCallback } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "react-toastify";
 import {
   getNotificationsAction,
   markNotificationReadAction,
 } from "@/lib/actions/notification";
+import { getSocket } from "@/lib/socket/client";
 import { useAppDispatch, useAppSelector } from "@/lib/store";
 import {
   setNotifications,
+  addNotification,
   markAsRead,
   markAllAsRead,
 } from "@/lib/store/slices/notificationsSlice";
@@ -30,13 +32,95 @@ export function NotificationBell() {
   const dispatch = useAppDispatch();
   const notifications = useAppSelector((state) => state.notifications.items);
   const unreadCount = useAppSelector((state) => state.notifications.unreadCount);
-  const lastFetchedAt = useAppSelector((state) => state.notifications.lastFetchedAt);
 
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"unread" | "all">("unread");
   const [isLoading, setIsLoading] = useState(false);
   const [, startTransition] = useTransition();
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const seenNotificationIdsRef = useRef<Set<string>>(new Set());
+  const hasInitializedRef = useRef(false);
+  const lastFetchedAtRef = useRef<number>(0);
+  const isSocketConnectedRef = useRef<boolean>(false);
+
+  const getNotificationTargetUrl = useCallback((n: NotificationItem): string | null => {
+    if (n.link && n.link.trim().length > 0) {
+      return n.link.trim();
+    }
+    switch (n.type) {
+      case "NEW_MESSAGE":
+        return "/messages";
+      case "MILESTONE_SUBMITTED":
+      case "MILESTONE_APPROVED":
+      case "CONTRACT_STATUS":
+        return "/contracts";
+      case "INTERVIEW_INVITATION":
+      case "INVITATION_ACCEPTED":
+      case "INVITATION_DECLINED":
+      case "HIRING_OFFER":
+      case "PROPOSAL_RECEIVED":
+      case "PROPOSAL_ACCEPTED":
+        return "/dashboard";
+      case "JOB_ALERT":
+        return "/jobs";
+      default:
+        return "/dashboard";
+    }
+  }, []);
+
+  const showLiveToast = useCallback(
+    (n: NotificationItem) => {
+      if (n.read || toast.isActive(n.id)) return;
+
+      const targetUrl = getNotificationTargetUrl(n);
+      const isSuccessType =
+        n.type.includes("APPROVED") ||
+        n.type.includes("ACCEPTED") ||
+        n.type.includes("PAYMENT") ||
+        n.type.includes("HIRED");
+
+      const handleToastNavigate = () => {
+        toast.dismiss(n.id);
+        if (!n.read) {
+          dispatch(markAsRead(n.id));
+          setTimeout(() => {
+            markNotificationReadAction({ notificationId: n.id }).catch(() => {});
+          }, 120);
+        }
+        if (targetUrl) {
+          router.push(targetUrl);
+        }
+      };
+
+      const content = (
+        <div className="flex flex-col gap-0.5 pr-1 cursor-pointer">
+          <span className="font-bold text-zinc-900 dark:text-white text-xs leading-snug">
+            {n.title}
+          </span>
+          <span className="text-zinc-600 dark:text-zinc-300 text-[11px] leading-snug line-clamp-2">
+            {n.message}
+          </span>
+        </div>
+      );
+
+      const toastOpts = {
+        toastId: n.id,
+        onClick: handleToastNavigate,
+      };
+
+      if (isSuccessType) {
+        toast.success(content, toastOpts);
+      } else {
+        toast.info(content, toastOpts);
+      }
+    },
+    [dispatch, getNotificationTargetUrl, router]
+  );
+
+  const showLiveToastRef = useRef(showLiveToast);
+  useEffect(() => {
+    showLiveToastRef.current = showLiveToast;
+  }, [showLiveToast]);
 
   const fetchNotifications = useCallback(async (force = false) => {
     // Only poll when the document is currently visible and online
@@ -48,13 +132,29 @@ export function NotificationBell() {
     }
 
     // Skip if fetched very recently unless forced
-    if (!force && lastFetchedAt && Date.now() - lastFetchedAt < 15000) {
+    const now = Date.now();
+    if (!force && lastFetchedAtRef.current && now - lastFetchedAtRef.current < 2500) {
       return;
     }
+    lastFetchedAtRef.current = now;
 
     try {
       const res = await getNotificationsAction(40);
       if (res?.success && res.notifications) {
+        if (hasInitializedRef.current) {
+          for (const item of res.notifications) {
+            if (!seenNotificationIdsRef.current.has(item.id)) {
+              seenNotificationIdsRef.current.add(item.id);
+              if (!item.read) {
+                showLiveToastRef.current(item);
+              }
+            }
+          }
+        } else {
+          res.notifications.forEach((item) => seenNotificationIdsRef.current.add(item.id));
+          hasInitializedRef.current = true;
+        }
+
         dispatch(
           setNotifications({
             items: res.notifications,
@@ -69,7 +169,7 @@ export function NotificationBell() {
       }
       console.warn("[WorkPulse Notifications Warning]:", err instanceof Error ? err.message : "Polling interrupted");
     }
-  }, [dispatch, lastFetchedAt]);
+  }, [dispatch]);
 
   useEffect(() => {
     let ignore = false;
@@ -77,8 +177,11 @@ export function NotificationBell() {
     async function loadInitial() {
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
       try {
+        lastFetchedAtRef.current = Date.now();
         const res = await getNotificationsAction(40);
         if (!ignore && res?.success && res.notifications) {
+          res.notifications.forEach((item) => seenNotificationIdsRef.current.add(item.id));
+          hasInitializedRef.current = true;
           dispatch(
             setNotifications({
               items: res.notifications,
@@ -98,13 +201,64 @@ export function NotificationBell() {
 
     loadInitial();
 
-    // Sane polling: refresh every 30 seconds when visible
+    // Real-time Socket.IO subscription (never torn down by polling state changes)
+    let cleanupSocket: (() => void) | null = null;
+    getSocket().then((socket) => {
+      if (!socket || ignore) return;
+
+      isSocketConnectedRef.current = Boolean(socket.connected);
+
+      const handleNewNotification = (incoming: NotificationItem) => {
+        if (!seenNotificationIdsRef.current.has(incoming.id)) {
+          seenNotificationIdsRef.current.add(incoming.id);
+          dispatch(addNotification(incoming));
+          showLiveToastRef.current(incoming);
+        }
+      };
+
+      const handleSocketConnect = () => {
+        isSocketConnectedRef.current = true;
+        fetchNotifications(true);
+      };
+
+      const handleSocketDisconnect = () => {
+        isSocketConnectedRef.current = false;
+      };
+
+      socket.on("notification:new", handleNewNotification);
+      socket.on("connect", handleSocketConnect);
+      socket.on("disconnect", handleSocketDisconnect);
+
+      cleanupSocket = () => {
+        socket.off("notification:new", handleNewNotification);
+        socket.off("connect", handleSocketConnect);
+        socket.off("disconnect", handleSocketDisconnect);
+      };
+    });
+
+    // Tab visibility / focus sync
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        fetchNotifications(true);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+
+    // Fast 3s fallback polling when Socket.IO is disconnected, 15s safety check when connected
     const interval = setInterval(() => {
-      fetchNotifications();
-    }, 30000);
+      if (!isSocketConnectedRef.current) {
+        fetchNotifications(true);
+      } else if (Date.now() - lastFetchedAtRef.current >= 15000) {
+        fetchNotifications(true);
+      }
+    }, 3000);
 
     return () => {
       ignore = true;
+      if (cleanupSocket) cleanupSocket();
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
       clearInterval(interval);
     };
   }, [dispatch, fetchNotifications]);
@@ -162,30 +316,26 @@ export function NotificationBell() {
     });
   };
 
-  const handleItemClick = async (
-    e: React.MouseEvent,
-    notification: NotificationItem
-  ) => {
-    if (notification.link) {
-      e.preventDefault();
-    }
-
+  const handleItemClick = (notification: NotificationItem) => {
     if (!notification.read) {
-      // Optimistic Redux store update immediately
+      // Optimistic Redux store update immediately (e.g. 8 -> 7)
       dispatch(markAsRead(notification.id));
 
-      // Persist read status to database
-      markNotificationReadAction({ notificationId: notification.id }).catch(
-        (err) => {
-          console.error("Failed to mark notification as read:", err);
-        }
-      );
+      // Defer Server Action slightly so it never contends with Next.js App Router navigation
+      setTimeout(() => {
+        markNotificationReadAction({ notificationId: notification.id }).catch(
+          (err) => {
+            console.error("Failed to mark notification as read:", err);
+          }
+        );
+      }, 100);
     }
 
     setIsOpen(false);
 
-    if (notification.link) {
-      router.push(notification.link);
+    const targetUrl = getNotificationTargetUrl(notification);
+    if (targetUrl) {
+      router.push(targetUrl);
     }
   };
 
@@ -216,6 +366,7 @@ export function NotificationBell() {
     <div className="relative" ref={dropdownRef}>
       <button
         type="button"
+        suppressHydrationWarning
         onClick={handleToggle}
         aria-label="View notifications"
         aria-expanded={isOpen}
@@ -238,7 +389,7 @@ export function NotificationBell() {
 
         {unreadCount > 0 && (
           <span className="absolute -top-1 -right-1 flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-emerald-600 px-1 text-[10px] font-bold text-white shadow-xs">
-            {unreadCount > 9 ? "9+" : unreadCount}
+            {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
       </button>
@@ -393,23 +544,18 @@ export function NotificationBell() {
                   </div>
                 );
 
-                return n.link ? (
-                  <Link
+                return (
+                  <button
                     key={n.id}
-                    href={n.link}
-                    onClick={(e) => handleItemClick(e, n)}
-                    className="block focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 rounded-xl"
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleItemClick(n);
+                    }}
+                    className="w-full text-left block focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 rounded-xl cursor-pointer"
                   >
                     {content}
-                  </Link>
-                ) : (
-                  <div
-                    key={n.id}
-                    onClick={(e) => handleItemClick(e, n)}
-                    className="cursor-pointer"
-                  >
-                    {content}
-                  </div>
+                  </button>
                 );
               })
             )}
