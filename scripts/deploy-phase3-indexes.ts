@@ -138,7 +138,7 @@ Exiting dry run. No changes were made.
             name: "conversations_jobId_freelancerId_unique",
             unique: true,
           },
-        ],
+        ], 
       });
       console.log("[Index Deploy] Created 'conversations_jobId_freelancerId_unique'.");
     } else {
