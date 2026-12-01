@@ -76,6 +76,7 @@ export const config = {
     "/contracts/:path*",
     "/messages/:path*",
     "/profile/:path*",
+    "/connectors/:path*",
     "/jobs/new",
     "/jobs/saved",
     "/onboarding/role",

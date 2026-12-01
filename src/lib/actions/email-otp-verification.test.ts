@@ -51,6 +51,10 @@ vi.mock("@/lib/rate-limit", () => ({
   getClientIp: vi.fn().mockResolvedValue("127.0.0.1"),
 }));
 
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+}));
+
 vi.mock("@/lib/session", () => ({
   getCurrentUser: vi.fn().mockResolvedValue(null),
   requireUser: vi.fn(),
@@ -394,6 +398,11 @@ describe("Email OTP Verification Workflow", () => {
         roleSelected: true,
         sessionVersion: 1,
       });
+      (prisma.user.findUnique as any).mockResolvedValueOnce({
+        id: "user-A",
+        email: "usera@example.com",
+        emailVerified: new Date(),
+      });
 
       const result = await verifyEmailOtpAction({
         email: "userb@example.com",
@@ -401,7 +410,9 @@ describe("Email OTP Verification Workflow", () => {
       });
 
       expect(result.success).toBe(false);
-      expect(result.error).toBe("You cannot verify an email address belonging to another user.");
+      expect(result.error).toBe(
+        "Another account is currently signed in. Please sign out from that account before verifying this email."
+      );
     });
   });
 });

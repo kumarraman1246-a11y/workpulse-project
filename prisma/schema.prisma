@@ -168,6 +168,7 @@ model User {
   sentOffers          HiringOffer[]         @relation("ClientOffers")
   receivedOffers      HiringOffer[]         @relation("FreelancerOffers")
   billingDevices      RegisteredBillingDevice[] @relation("FreelancerBillingDevices")
+  aiConnectorConnections AiConnectorConnection[] @relation("UserAiConnectorConnections")
 
   @@index([role, roleSelected])
   @@index([role, isAvailable])
@@ -866,6 +867,129 @@ model BillingSecurityAuditLog {
 
   @@index([freelancerId, createdAt])
   @@map("billing_security_audit_logs")
+}
+
+// ============================================================================
+// Multi-AI Connector Platform (OAuth 2.1 + MCP)
+// ============================================================================
+
+enum AiConnectorProvider {
+  CHATGPT
+  CLAUDE
+  CUSTOM_MCP
+}
+
+enum ConnectorConnectionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum OAuthRegistrationType {
+  CIMD
+  DCR
+  STATIC
+}
+
+model OAuthClient {
+  id                      String                @id @default(auto()) @map("_id") @db.ObjectId
+  clientId                String                @unique
+  clientSecretHash        String?
+  registrationType        OAuthRegistrationType
+  verifiedProvider        AiConnectorProvider   @default(CUSTOM_MCP)
+  clientName              String
+  redirectUris            String[]
+  tokenEndpointAuthMethod String                @default("none")
+  cimdMetadataJson        String?
+  cimdFetchedAt           DateTime?
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+
+  @@index([verifiedProvider])
+  @@map("oauth_clients")
+}
+
+model OAuthAuthorizationCode {
+  id                  String              @id @default(auto()) @map("_id") @db.ObjectId
+  codeHash            String              @unique
+  userId              String              @db.ObjectId
+  clientId            String
+  verifiedProvider    AiConnectorProvider
+  redirectUri         String
+  resource            String
+  scopes              String[]
+  codeChallenge       String
+  codeChallengeMethod String              @default("S256")
+  expiresAt           DateTime
+  usedAt              DateTime?
+  createdAt           DateTime            @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("oauth_authorization_codes")
+}
+
+model AiConnectorConnection {
+  id               String                    @id @default(auto()) @map("_id") @db.ObjectId
+  userId           String                    @db.ObjectId
+  user             User                      @relation("UserAiConnectorConnections", fields: [userId], references: [id], onDelete: Cascade)
+  providerId       AiConnectorProvider
+  oauthClientId    String
+  // Set to "<userId>:<providerId>:<oauthClientId>" when ACTIVE, or "revoked:<id>" when REVOKED/EXPIRED
+  activeKey        String                    @unique
+  grantedScopes    String[]
+  status           ConnectorConnectionStatus @default(ACTIVE)
+  lastAuthorizedAt DateTime                  @default(now())
+  lastUsedAt       DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+
+  tokens           OAuthToken[]
+
+  @@index([userId, status])
+  @@index([userId, providerId, status])
+  @@map("ai_connector_connections")
+}
+
+model OAuthToken {
+  id               String                @id @default(auto()) @map("_id") @db.ObjectId
+  connectionId     String                @db.ObjectId
+  connection       AiConnectorConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  userId           String                @db.ObjectId
+  providerId       AiConnectorProvider
+  clientId         String
+  resource         String
+  scopes           String[]
+  familyId         String
+  accessTokenJti   String                @unique
+  refreshTokenHash String                @unique
+  accessExpiresAt  DateTime
+  refreshExpiresAt DateTime
+  usedAt           DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime              @default(now())
+
+  @@index([connectionId])
+  @@index([familyId])
+  @@index([userId, providerId])
+  @@index([refreshExpiresAt])
+  @@map("oauth_tokens")
+}
+
+model McpAuditLog {
+  id           String               @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String               @db.ObjectId
+  connectionId String?              @db.ObjectId
+  providerId   AiConnectorProvider?
+  toolName     String
+  status       String
+  detail       String?
+  createdAt    DateTime             @default(now())
+
+  @@index([userId, createdAt])
+  @@index([connectionId, createdAt])
+  @@map("mcp_audit_logs")
 }
 
 

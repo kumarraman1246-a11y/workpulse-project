@@ -60,13 +60,12 @@ describe("Phase 5: Freelancer Professional Profiles & Portfolios Server Actions"
 
     it("rejects unauthorized client accounts attempting to update freelancer profile", async () => {
       vi.mocked(getCurrentUser).mockResolvedValueOnce(mockClientUser as any);
-
+      
       const result = await updateFreelancerProfileAction({ name: "Client Impostor" });
-
       expect(result.success).toBe(false);
       expect(result.error).toContain("Only freelancer accounts can update freelancer profiles");
       expect(prisma.user.update).not.toHaveBeenCalled();
-    });
+    })
 
     it("prevents cross-user modification: always updates the authenticated session user ID only", async () => {
       vi.mocked(getCurrentUser).mockResolvedValueOnce(mockFreelancerUser as any);

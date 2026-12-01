@@ -10,6 +10,7 @@ import {
   InvitationStatus,
   NotificationType,
 } from "@prisma/client";
+import { ensureConversationContractPartialIndex } from "./helpers/ensure-conversation-indexes";
 
 async function createNotificationSafeDirect(
   prismaClient: PrismaClient,
@@ -199,6 +200,7 @@ describe("WorkPulse Phase 3 Batch 4: Hiring Workflow Integration - MongoDB Repli
       },
     });
 
+    await ensureConversationContractPartialIndex(prisma);
     await cleanupAll();
 
     // 1. Seed Users

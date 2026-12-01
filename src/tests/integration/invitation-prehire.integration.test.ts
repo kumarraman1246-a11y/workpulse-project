@@ -10,6 +10,7 @@ import {
   InvitationStatus,
   Prisma,
 } from "@prisma/client";
+import { ensureConversationContractPartialIndex } from "./helpers/ensure-conversation-indexes";
 
 const isIntegrationRun = process.env.WORKPULSE_INTEGRATION_RUN === "true";
 const testDbUrl =
@@ -74,27 +75,7 @@ describe("WorkPulse Phase 3 Batch 2: Real MongoDB Replica Set Integration Tests"
     }
 
     // Deploy partial unique index for contractId (strictly excludes null and missing values)
-    try {
-      await prisma.$runCommandRaw({
-        dropIndexes: "conversations",
-        index: "conversations_contractId_key",
-      });
-    } catch {}
-    try {
-      await prisma.$runCommandRaw({
-        createIndexes: "conversations",
-        indexes: [
-          {
-            key: { contractId: 1 },
-            name: "conversations_contractId_key",
-            unique: true,
-            partialFilterExpression: {
-              contractId: { $type: "objectId" },
-            },
-          },
-        ],
-      });
-    } catch {}
+    await ensureConversationContractPartialIndex(prisma);
 
     // Deploy interview_invitations indexes
     try {

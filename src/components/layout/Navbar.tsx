@@ -850,6 +850,16 @@ export function Navbar({ user }: NavbarProps) {
                           <span>Saved Jobs</span>
                         </Link>
                         <Link
+                          href="/connectors"
+                          prefetch={true}
+                          onClick={closeMenu}
+                          className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800 transition-colors"
+                          role="menuitem"
+                        >
+                          <span>🔌</span>
+                          <span>AI Connectors</span>
+                        </Link>
+                        <Link
                           href="/profile/freelancer"
                           prefetch={true}
                           onClick={closeMenu}

@@ -1,6 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Mock NextAuth
+vi.mock("next-auth", () => ({
+  AuthError: class AuthError extends Error {
+    type?: string;
+    constructor(type?: string) {
+      super(type);
+      this.type = type;
+    }
+  },
+}));
+
 vi.mock("@/lib/auth", () => ({
   signIn: vi.fn(),
   signOut: vi.fn(),
@@ -219,7 +229,9 @@ describe("WorkPulse Authentication & Email OTP Lifecycle Unit Tests", () => {
       const result = await sendEmailVerificationOtpAction({ email: "target.victim@yopmail.com" });
 
       expect(result.success).toBe(false);
-      expect(result.error).toBe("You cannot request a verification code for another user's email address.");
+      expect(result.error).toBe(
+        "Another account is currently signed in. Please sign out before requesting a verification code for this email."
+      );
     });
 
     it("safely rejects cross-account OTP request when another account is actively signed in", async () => {
