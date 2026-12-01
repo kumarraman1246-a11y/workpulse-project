@@ -1,5 +1,7 @@
+import net from "net";
 import { describe, it, expect, vi } from "vitest";
 import {
+  createPinnedLookup,
   fetchAndValidateCimdMetadata,
   isBlockedIpAddress,
   validateCimdUrl,
@@ -128,5 +130,80 @@ describe("CIMD Metadata Validation & SSRF Protection", () => {
     expect(validateOAuthRedirectUri("https://claude.ai/api/mcp/auth_callback")).toBe(true);
     expect(validateOAuthRedirectUri("http://127.0.0.1:4321/callback")).toBe(true);
     expect(validateOAuthRedirectUri("http://evil.example.com/callback")).toBe(false);
+  });
+
+  it("supports both opts.all=true and single-address lookup callbacks without ERR_INVALID_IP_ADDRESS", async () => {
+    const pinned = { address: "160.79.104.10", family: 4 };
+    const lookup = createPinnedLookup(pinned);
+
+    // 1. Direct verification of opts.all === true (Node.js 20+ lookupAndConnectMultiple)
+    await new Promise<void>((resolve, reject) => {
+      lookup("claude.ai", { all: true }, (err, addresses, family) => {
+        try {
+          expect(err).toBeNull();
+          expect(addresses).toEqual([{ address: "160.79.104.10", family: 4 }]);
+          expect(family).toBeUndefined();
+          resolve();
+        } catch (e) {
+          reject(e);
+        }
+      });
+    });
+
+    // 2. Direct verification of single-address mode (opts.all falsy)
+    await new Promise<void>((resolve, reject) => {
+      lookup("claude.ai", {}, (err, address, family) => {
+        try {
+          expect(err).toBeNull();
+          expect(address).toBe("160.79.104.10");
+          expect(family).toBe(4);
+          resolve();
+        } catch (e) {
+          reject(e);
+        }
+      });
+    });
+
+    // 3. Reproduce original ERR_INVALID_IP_ADDRESS bug vs fixed lookup on real net.Socket with all:true
+    const server = net.createServer((socket) => {
+      socket.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addressInfo = server.address() as net.AddressInfo;
+
+    try {
+      // Legacy buggy lookup ignoring opts.all triggers ERR_INVALID_IP_ADDRESS
+      const legacyError = await new Promise<Error & { code?: string }>((resolve) => {
+        const sock = net.connect({
+          host: "claude.ai",
+          port: addressInfo.port,
+          autoSelectFamily: true,
+          lookup: ((_h: string, _opts: unknown, cb: (e: null, a: string, f: number) => void) => {
+            cb(null, "127.0.0.1", 4);
+          }) as never,
+        });
+        sock.on("error", (err) => resolve(err as Error & { code?: string }));
+      });
+      expect(legacyError.code).toBe("ERR_INVALID_IP_ADDRESS");
+
+      // Fixed createPinnedLookup connects cleanly to the pinned IP
+      const pinnedLookup = createPinnedLookup({ address: "127.0.0.1", family: 4 });
+      await new Promise<void>((resolve, reject) => {
+        const sock = net.connect({
+          host: "claude.ai",
+          port: addressInfo.port,
+          autoSelectFamily: true,
+          lookup: pinnedLookup as never,
+        });
+        sock.on("connect", () => {
+          expect(sock.remoteAddress).toBe("127.0.0.1");
+          sock.destroy();
+          resolve();
+        });
+        sock.on("error", reject);
+      });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

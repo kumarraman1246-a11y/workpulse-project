@@ -154,6 +154,32 @@ export function validateOAuthRedirectUri(
 }
 
 /**
+ * Creates a Node.js `net.LookupFunction` pinned to an already-validated IP address.
+ * Supports both `opts.all === true` (Node.js 20+ `lookupAndConnectMultiple`) and
+ * single-address callback mode.
+ */
+export function createPinnedLookup(pinnedIp: {
+  address: string;
+  family: number;
+}) {
+  return (
+    _host: string,
+    opts: dns.LookupOptions,
+    cb: (
+      err: NodeJS.ErrnoException | null,
+      address: string | dns.LookupAddress[],
+      family?: number
+    ) => void
+  ) => {
+    if (opts?.all) {
+      cb(null, [{ address: pinnedIp.address, family: pinnedIp.family }]);
+    } else {
+      cb(null, pinnedIp.address, pinnedIp.family);
+    }
+  };
+}
+
+/**
  * Performs an HTTPS GET pinned directly to the already-validated IP address
  * (preventing TOCTOU DNS rebinding), disabling redirects and enforcing size/timeout limits.
  */
@@ -163,6 +189,7 @@ function pinnedHttpsGet(
 ): Promise<{ status: number; bodyText: string }> {
   return new Promise((resolve, reject) => {
     const port = parsedUrl.port ? Number(parsedUrl.port) : 443;
+    const pinnedLookup = createPinnedLookup(pinnedIp);
     const req = https.request(
       {
         hostname: parsedUrl.hostname,
@@ -170,9 +197,7 @@ function pinnedHttpsGet(
         path: `${parsedUrl.pathname}${parsedUrl.search}`,
         method: "GET",
         servername: parsedUrl.hostname, // TLS SNI
-        lookup: (_host, _opts, cb) => {
-          cb(null, pinnedIp.address, pinnedIp.family);
-        },
+        lookup: pinnedLookup as never,
         headers: {
           Host: parsedUrl.host,
           Accept: "application/json",
