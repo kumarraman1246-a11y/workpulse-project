@@ -4,6 +4,7 @@ import {
   createPinnedLookup,
   fetchAndValidateCimdMetadata,
   isBlockedIpAddress,
+  resolveEffectiveCimdTokenAuthMethod,
   validateCimdUrl,
   validateOAuthRedirectUri,
 } from "./cimd";
@@ -205,5 +206,98 @@ describe("CIMD Metadata Validation & SSRF Protection", () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it("validates ChatGPT CIMD metadata with private_key_jwt + none fallback and rejects unsupported auth/jwks_uri", async () => {
+    const lookup = vi.fn(async () => [{ address: "104.18.32.47", family: 4 }]);
+    const chatgptClientId = "https://chatgpt.com/oauth/client.json";
+    const chatgptRedirect = "https://chatgpt.com/connector_platform_oauth_redirect";
+
+    const chatgptDoc = {
+      client_id: chatgptClientId,
+      client_uri: "https://chatgpt.com/",
+      redirect_uris: [chatgptRedirect],
+      token_endpoint_auth_method: "private_key_jwt",
+      token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+      grant_types: [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      ],
+      response_types: ["code"],
+      client_name: "ChatGPT",
+      logo_uri: "https://persistent.oaistatic.com/sonic/misc/openai-logo.png",
+      token_endpoint_auth_signing_alg: "RS256",
+      jwks_uri: "https://chatgpt.com/oauth/jwks.json",
+    };
+
+    const okFetch = vi.fn(async () => ({
+      status: 200,
+      bodyText: JSON.stringify(chatgptDoc),
+    }));
+
+    const parsed = await fetchAndValidateCimdMetadata(
+      chatgptClientId,
+      chatgptRedirect,
+      { lookup, fetchImpl: okFetch }
+    );
+    expect(parsed.client_id).toBe(chatgptClientId);
+    expect(parsed.redirect_uris).toEqual([chatgptRedirect]);
+    expect(resolveEffectiveCimdTokenAuthMethod(parsed)).toBe("none");
+    expect(validateOAuthRedirectUri(chatgptRedirect)).toBe(true);
+
+    // Reject mismatched redirect_uri for ChatGPT
+    await expect(
+      fetchAndValidateCimdMetadata(
+        chatgptClientId,
+        "https://attacker.example.com/callback",
+        { lookup, fetchImpl: okFetch }
+      )
+    ).rejects.toThrow(/not permitted/i);
+
+    // Reject private_key_jwt when "none" is NOT in token_endpoint_auth_methods_supported
+    const strictPrivateKeyFetch = vi.fn(async () => ({
+      status: 200,
+      bodyText: JSON.stringify({
+        ...chatgptDoc,
+        token_endpoint_auth_methods_supported: ["private_key_jwt"],
+      }),
+    }));
+    await expect(
+      fetchAndValidateCimdMetadata(chatgptClientId, chatgptRedirect, {
+        lookup,
+        fetchImpl: strictPrivateKeyFetch,
+      })
+    ).rejects.toThrow(/requires private_key_jwt/i);
+
+    // Reject unsupported auth method
+    const unsupportedAuthFetch = vi.fn(async () => ({
+      status: 200,
+      bodyText: JSON.stringify({
+        ...chatgptDoc,
+        token_endpoint_auth_method: "client_secret_jwt",
+      }),
+    }));
+    await expect(
+      fetchAndValidateCimdMetadata(chatgptClientId, chatgptRedirect, {
+        lookup,
+        fetchImpl: unsupportedAuthFetch,
+      })
+    ).rejects.toThrow(/schema validation/i);
+
+    // Reject internal/non-HTTPS jwks_uri
+    const badJwksFetch = vi.fn(async () => ({
+      status: 200,
+      bodyText: JSON.stringify({
+        ...chatgptDoc,
+        jwks_uri: "http://127.0.0.1/jwks.json",
+      }),
+    }));
+    await expect(
+      fetchAndValidateCimdMetadata(chatgptClientId, chatgptRedirect, {
+        lookup,
+        fetchImpl: badJwksFetch,
+      })
+    ).rejects.toThrow(/HTTPS/i);
   });
 });

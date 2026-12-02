@@ -6,23 +6,72 @@ import { z } from "zod";
 const CIMD_FETCH_TIMEOUT_MS = 3_000;
 const CIMD_MAX_BYTES = 64 * 1024; // 64 KB max metadata document
 
-const ALLOWED_AUTH_METHODS = [
+export const SUPPORTED_SERVER_TOKEN_AUTH_METHODS = [
   "none",
   "client_secret_post",
   "client_secret_basic",
 ] as const;
 
+export const KNOWN_CIMD_TOKEN_AUTH_METHODS = [
+  ...SUPPORTED_SERVER_TOKEN_AUTH_METHODS,
+  "private_key_jwt",
+] as const;
+
+export type SupportedServerTokenAuthMethod =
+  (typeof SUPPORTED_SERVER_TOKEN_AUTH_METHODS)[number];
+
 export const CimdMetadataSchema = z.object({
   client_id: z.string().url(),
   client_name: z.string().trim().min(1).max(120).optional(),
+  client_uri: z.string().url().optional(),
+  logo_uri: z.string().url().optional(),
   redirect_uris: z.array(z.string().min(1).max(2048)).min(1).max(20),
-  token_endpoint_auth_method: z.enum(ALLOWED_AUTH_METHODS).default("none"),
+  token_endpoint_auth_method: z.enum(KNOWN_CIMD_TOKEN_AUTH_METHODS).default("none"),
+  token_endpoint_auth_methods_supported: z
+    .array(z.enum(KNOWN_CIMD_TOKEN_AUTH_METHODS))
+    .min(1)
+    .max(10)
+    .optional(),
+  token_endpoint_auth_signing_alg: z.string().trim().min(1).max(40).optional(),
+  jwks_uri: z.string().url().optional(),
   grant_types: z.array(z.string()).optional(),
   response_types: z.array(z.string()).optional(),
   scope: z.string().max(1000).optional(),
 });
 
 export type CimdMetadata = z.infer<typeof CimdMetadataSchema>;
+
+/**
+ * Resolves the effective token endpoint authentication method supported by
+ * WorkPulse (`none`, `client_secret_post`, `client_secret_basic`).
+ *
+ * If a CIMD client declares `private_key_jwt` as its primary method but also
+ * advertises `"none"` in `token_endpoint_auth_methods_supported` (e.g. ChatGPT),
+ * WorkPulse negotiates `"none"` (with mandatory PKCE S256). Clients that strictly
+ * require `private_key_jwt` without `"none"` are rejected.
+ */
+export function resolveEffectiveCimdTokenAuthMethod(
+  doc: CimdMetadata
+): SupportedServerTokenAuthMethod {
+  if (
+    doc.token_endpoint_auth_method === "none" ||
+    doc.token_endpoint_auth_method === "client_secret_post" ||
+    doc.token_endpoint_auth_method === "client_secret_basic"
+  ) {
+    return doc.token_endpoint_auth_method;
+  }
+
+  if (
+    doc.token_endpoint_auth_method === "private_key_jwt" &&
+    doc.token_endpoint_auth_methods_supported?.includes("none")
+  ) {
+    return "none";
+  }
+
+  throw new Error(
+    "CIMD client requires private_key_jwt, which is not supported by this authorization server."
+  );
+}
 
 export interface CimdFetchDeps {
   lookup?: (hostname: string) => Promise<Array<{ address: string; family: number }>>;
@@ -318,6 +367,19 @@ export async function fetchAndValidateCimdMetadata(
   if (doc.client_id !== clientIdUrl) {
     throw new Error("CIMD metadata client_id does not match requested URL.");
   }
+
+  if (doc.jwks_uri) {
+    validateCimdUrl(doc.jwks_uri);
+  }
+  if (doc.client_uri && new URL(doc.client_uri).protocol !== "https:") {
+    throw new Error("CIMD metadata client_uri must use HTTPS.");
+  }
+  if (doc.logo_uri && new URL(doc.logo_uri).protocol !== "https:") {
+    throw new Error("CIMD metadata logo_uri must use HTTPS.");
+  }
+
+  // Ensure a mutually supported token endpoint auth method exists
+  resolveEffectiveCimdTokenAuthMethod(doc);
 
   for (const uri of doc.redirect_uris) {
     if (!validateOAuthRedirectUri(uri)) {

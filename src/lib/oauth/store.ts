@@ -9,7 +9,10 @@ import {
   resolveVerifiedProvider,
   type McpScope,
 } from "@/lib/connectors/registry";
-import { fetchAndValidateCimdMetadata } from "./cimd";
+import {
+  fetchAndValidateCimdMetadata,
+  resolveEffectiveCimdTokenAuthMethod,
+} from "./cimd";
 import {
   generateOpaqueToken,
   sha256Hex,
@@ -172,12 +175,14 @@ export async function resolveAndValidateOAuthClient(
       redirectUris: doc.redirect_uris,
     });
 
+    const effectiveAuthMethod = resolveEffectiveCimdTokenAuthMethod(doc);
+
     return prisma.oAuthClient.upsert({
       where: { clientId: doc.client_id },
       update: {
         clientName: doc.client_name || new URL(doc.client_id).hostname,
         redirectUris: doc.redirect_uris,
-        tokenEndpointAuthMethod: doc.token_endpoint_auth_method,
+        tokenEndpointAuthMethod: effectiveAuthMethod,
         verifiedProvider,
         cimdMetadataJson: JSON.stringify(doc),
         cimdFetchedAt: new Date(),
@@ -188,7 +193,7 @@ export async function resolveAndValidateOAuthClient(
         registrationType: OAuthRegistrationType.CIMD,
         verifiedProvider,
         redirectUris: doc.redirect_uris,
-        tokenEndpointAuthMethod: doc.token_endpoint_auth_method,
+        tokenEndpointAuthMethod: effectiveAuthMethod,
         cimdMetadataJson: JSON.stringify(doc),
         cimdFetchedAt: new Date(),
       },
