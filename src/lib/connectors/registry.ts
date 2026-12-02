@@ -126,12 +126,12 @@ export const AI_CONNECTOR_REGISTRY: Readonly<Record<AiConnectorProvider, AiProvi
       OAuthRegistrationType.DCR,
       OAuthRegistrationType.STATIC,
     ],
-    externalSetupUrl: "https://chatgpt.com/#settings",
-    externalSetupLabel: "Connect ChatGPT",
+    externalSetupUrl: "https://chatgpt.com/settings/plugins",
+    externalSetupLabel: "Open ChatGPT Apps",
     setupInstructions: [
-      "Open ChatGPT Settings (Developer Mode / Apps & Connectors) and choose Add custom MCP connector.",
-      "Paste your public HTTPS WorkPulse MCP server URL once and save the connector.",
-      "Complete WorkPulse OAuth 2.1 sign-in and consent with your WorkPulse freelancer account.",
+      "Open ChatGPT Settings → Apps / Plugins (enable Developer Mode if required by your plan or workspace).",
+      "If WorkPulse is not added yet, choose Add / Create custom MCP app and paste your public HTTPS WorkPulse MCP server URL once; if already installed, select it from your installed apps.",
+      "Complete WorkPulse OAuth 2.1 sign-in and consent with your freelancer account. Status here updates only after OAuth authorization succeeds.",
     ],
   },
   [AiConnectorProvider.CLAUDE]: {

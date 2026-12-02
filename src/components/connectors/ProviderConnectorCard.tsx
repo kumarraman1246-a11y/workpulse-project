@@ -86,7 +86,7 @@ export function ProviderConnectorCard({
         await navigator.clipboard.writeText(mcpEndpoint);
         setCopied(true);
         setConnectNotice(
-          `WorkPulse MCP URL copied. Add it once in ${provider.displayName} and complete WorkPulse OAuth authorization.`
+          `WorkPulse MCP URL copied. Add or open the WorkPulse connector in ${provider.displayName}, then complete WorkPulse OAuth authorization. Status updates only after OAuth succeeds.`
         );
         setTimeout(() => setCopied(false), 3000);
       } catch {

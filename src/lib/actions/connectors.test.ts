@@ -210,7 +210,7 @@ describe("Phase 4: /connectors Actions, Lifecycle & Route Protection", () => {
 
   it("exposes supported external destinations and all eight canonical read-only tools", () => {
     expect(AI_CONNECTOR_REGISTRY[AiConnectorProvider.CHATGPT].externalSetupUrl).toBe(
-      "https://chatgpt.com/#settings"
+      "https://chatgpt.com/settings/plugins"
     );
     expect(AI_CONNECTOR_REGISTRY[AiConnectorProvider.CLAUDE].externalSetupUrl).toBe(
       "https://claude.ai/settings/connectors"
