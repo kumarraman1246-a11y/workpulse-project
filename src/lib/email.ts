@@ -69,7 +69,7 @@ export function getEmailProviderStatus(): EmailProviderStatus {
 
   if (emailPass) {
     presentVariables.push(
-      process.env.EMAIL_PASS
+      process.env.EMAIL_PASS                            
         ? "EMAIL_PASS"
         : process.env.SMTP_PASS
         ? "SMTP_PASS"
