@@ -93,6 +93,7 @@ async function runMilestone11Tests() {
     });
 
     if (!testFreelancer || !testClient) {
+
       throw new Error("Required test accounts not found!");
     }
     console.log(` -> Found Freelancer 1: ${testFreelancer.name} (${testFreelancer.id})`);
