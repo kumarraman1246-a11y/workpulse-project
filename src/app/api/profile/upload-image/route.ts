@@ -38,7 +38,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Invalid image format. Allowed formats: PNG, JPG, JPEG, and WebP.",
+            "Invalid image format. Allowed formats: PNG,JPG, JPEG, and WebP.",
         },
         { status: 400 }
       );

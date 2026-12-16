@@ -93,7 +93,6 @@ export async function POST(request: Request) {
       }
 
       const now = new Date();
-
       await prisma.$transaction(async (tx) => {
         // Coordinate through shared Contract document write lock
         if (tx.contract?.update) {

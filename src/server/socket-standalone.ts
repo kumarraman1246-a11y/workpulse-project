@@ -59,8 +59,10 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  const reqPath = (req.url || "/").split("?")[0].replace(/\/+$/, "") || "/";
+
   // Health check endpoint for Render/uptime monitoring
-  if (req.url === "/health" || req.url === "/") {
+  if (reqPath === "/health" || reqPath === "/") {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(
       JSON.stringify({

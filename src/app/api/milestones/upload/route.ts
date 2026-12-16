@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
     const base64Data = buffer.toString("base64");
-    const dataUri = `data:${file.type};base64,${base64Data}`;
+    const dataUri = `data:${file.type};base64,${base64Data}`;                         
 
     const config = getStorageConfig();
 

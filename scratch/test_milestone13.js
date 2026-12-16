@@ -46,6 +46,7 @@ async function simulateGetFreelancerProposals(caller, params = {}) {
         },
       },
     ];
+
   }
 
   const page = Math.max(1, parseInt(String(params.page || "1"), 10) || 1);

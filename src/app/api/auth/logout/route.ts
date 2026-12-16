@@ -39,7 +39,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const response = NextResponse.redirect(new URL("/", request.url), { status: 303 });
+  const forwardedHost =
+    request.headers.get("x-forwarded-host") || request.headers.get("host");
+  const forwardedProto =
+    request.headers.get("x-forwarded-proto") ||
+    request.nextUrl.protocol.replace(":", "") ||
+    "http";
+  const redirectBase = forwardedHost
+    ? `${forwardedProto}://${forwardedHost}`
+    : request.nextUrl.origin;
+
+  const response = NextResponse.redirect(new URL("/", redirectBase), { status: 303 });
   const isProd = process.env.NODE_ENV === "production";
   const cookieNames = new Set<string>(CANONICAL_AUTH_COOKIES);
 

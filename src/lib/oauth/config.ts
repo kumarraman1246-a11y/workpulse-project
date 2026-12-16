@@ -97,7 +97,7 @@ export interface ConsentTokenPayload {
   redirectUri: string;
   resource: string;
   scopes: McpScope[];
-  codeChallenge: string;
+  codeChallenge: string;              
   codeChallengeMethod: "S256";
   state?: string;
   exp: number;

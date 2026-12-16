@@ -1,0 +1,12 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+node_modules
+.next
+scratch
+PROJECT_DOCUMENTATION
+*.tsbuildinfo
+*.log
+homevideo.mp4

@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
       search: searchParams.get("search") || undefined,
       category: searchParams.get("category") || undefined,
       type: searchParams.get("type") || undefined,
-      experienceLevel: searchParams.get("experienceLevel") || undefined,
+      experienceLevel: searchParams.get("experienceLevel") || undefined, 
       skill: searchParams.get("skill") || undefined,
       skills: searchParams.get("skills") || undefined,
       minBudget: searchParams.get("minBudget") || undefined,

@@ -311,7 +311,7 @@ export function verifyRazorpayWebhookSignature({
 
   const expectedSignature = crypto
     .createHmac("sha256", effectiveSecret)
-    .update(rawBody)
+    .update(rawBody)  
     .digest("hex");
 
   try {

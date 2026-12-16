@@ -185,8 +185,7 @@ async function executeGetJobs(rawParams) {
   const [total, data] = await Promise.all([
     prisma.job.count({ where }),
     prisma.job.findMany({ where, orderBy, skip, take }),
-  ]);
-
+  ]);                                                                    
   return {
     data,
     pagination: {

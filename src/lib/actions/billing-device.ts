@@ -34,9 +34,9 @@ const PurposeSchema = z.enum([
 const RegisterDeviceSchema = z.object({
   publicKeySpki: z.string().min(32).max(1024),
   deviceLabel: z.string().trim().min(2).max(80),
-  nonce: z.string().min(16).max(128),
+  nonce: z.string().min(16).max(128),       
   signature: z.string().min(16).max(512),
-});
+}); 
 
 const RequestVerificationOtpSchema = z.object({
   verificationType: z.enum(["IP_CHANGE", "DEVICE_REPLACEMENT"]),

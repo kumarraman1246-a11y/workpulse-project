@@ -20,7 +20,7 @@ interface ClientDashboardPageProps {
     status?: string;
     search?: string;
     page?: string;
-    tab?: string;
+    tab?: string; 
   }>;
 }
 
@@ -83,7 +83,7 @@ async function ClientDashboardContent({
   }
 
   // Query in parallel
-  const [
+  const [  
     totalJobs,
     rawJobs,
     activeJobsCount,
