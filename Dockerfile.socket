@@ -18,8 +18,6 @@ RUN npm ci \
 FROM base AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-ENV PORT=3001
-ENV SOCKET_SERVER_PORT=3001
 ENV HOSTNAME=0.0.0.0
 ENV npm_config_cache=/tmp/.npm
 

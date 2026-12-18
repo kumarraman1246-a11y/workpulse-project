@@ -1,0 +1,32 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": ".",
+      "framework": "nextjs",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "socket",
+          "format": "url",
+          "env": "INTERNAL_SOCKET_URL"
+        }
+      ]
+    },
+    "socket": {
+      "root": ".",
+      "runtime": "container",
+      "entrypoint": "Dockerfile.socket"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/socket.io/(.*)",
+      "destination": { "service": "socket" }
+    },
+    {
+      "source": "/(.*)",
+      "destination": { "service": "web" }
+    }
+  ]
+}
