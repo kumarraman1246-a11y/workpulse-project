@@ -10,6 +10,10 @@ import {
 import { OBJECT_ID_REGEX } from "../lib/validations/message";
 import { createNotificationSafe } from "../lib/actions/notification";
 import { NotificationType } from "@prisma/client";
+import {
+  InMemoryPresenceStore,
+  type PresenceStore,
+} from "../lib/socket/redis-presence";
 
 export type WorkPulseSocketServer = Server<
   ClientToServerEvents,
@@ -25,13 +29,14 @@ export type WorkPulseSocket = Socket<
   SocketData
 >;
 
-// In-memory presence map: userId -> Set of active socket IDs
-const userSocketsMap = new Map<string, Set<string>>();
-
 /**
  * Configure and attach Socket.IO messaging event handlers.
  */
-export function setupSocketHandlers(io: WorkPulseSocketServer) {
+export function setupSocketHandlers(
+  io: WorkPulseSocketServer,
+  options?: { presenceStore?: PresenceStore }
+) {
+  const presenceStore = options?.presenceStore ?? new InMemoryPresenceStore();
   // Authentication middleware
   io.use(async (socket, next) => {
     try {
@@ -64,7 +69,7 @@ export function setupSocketHandlers(io: WorkPulseSocketServer) {
     }
   });
 
-  io.on("connection", (socket: WorkPulseSocket) => {
+  io.on("connection", async (socket: WorkPulseSocket) => {
     const user = socket.data.user;
     if (!user || !user.id) {
       socket.disconnect(true);
@@ -76,23 +81,17 @@ export function setupSocketHandlers(io: WorkPulseSocketServer) {
     // Join user-specific room for private cross-tab notifications and inbox snippet updates
     socket.join(`user:${userId}`);
 
-    // Update presence
-    const isFirstConnection = !userSocketsMap.has(userId) || userSocketsMap.get(userId)!.size === 0;
-    if (!userSocketsMap.has(userId)) {
-      userSocketsMap.set(userId, new Set());
+    // Update distributed or in-memory presence
+    try {
+      const isFirstConnection = await presenceStore.addSocket(userId, socket.id);
+      if (isFirstConnection) {
+        socket.broadcast.emit("presence:online", { userId });
+      }
+      const onlineUserIds = await presenceStore.getOnlineUserIds();
+      socket.emit("presence:init", { onlineUserIds });
+    } catch (err) {
+      console.error("[WorkPulse Socket Presence Init Error]:", err);
     }
-    userSocketsMap.get(userId)!.add(socket.id);
-
-    if (isFirstConnection) {
-      // Broadcast online status to all other connected sockets
-      socket.broadcast.emit("presence:online", { userId });
-    }
-
-    // Send initial list of currently online users to the newly connected socket
-    const onlineUserIds = Array.from(userSocketsMap.entries())
-      .filter(([, sockets]) => sockets.size > 0)
-      .map(([uid]) => uid);
-    socket.emit("presence:init", { onlineUserIds });
 
     // Handle conversation room join
     socket.on("conversation:join", async ({ conversationId }, callback) => {
@@ -411,15 +410,15 @@ export function setupSocketHandlers(io: WorkPulseSocketServer) {
     });
 
     // Handle socket disconnect
-    socket.on("disconnect", () => {
-      const userSockets = userSocketsMap.get(userId);
-      if (userSockets) {
-        userSockets.delete(socket.id);
-        if (userSockets.size === 0) {
-          userSocketsMap.delete(userId);
+    socket.on("disconnect", async () => {
+      try {
+        const isLastConnection = await presenceStore.removeSocket(userId, socket.id);
+        if (isLastConnection) {
           // Only broadcast offline when all sockets for this user are gone
           socket.broadcast.emit("presence:offline", { userId });
         }
+      } catch (err) {
+        console.error("[WorkPulse Socket Presence Disconnect Error]:", err);
       }
     });
   });

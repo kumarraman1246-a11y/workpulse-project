@@ -1,6 +1,13 @@
 import http from "http";
 import { Server } from "socket.io";
+import Redis from "ioredis";
+import { createAdapter } from "@socket.io/redis-adapter";
 import { setupSocketHandlers } from "./socket-handler";
+import {
+  RedisPresenceStore,
+  verifyBroadcastSecret,
+  type PresenceStore,
+} from "../lib/socket/redis-presence";
 import {
   ClientToServerEvents,
   ServerToClientEvents,
@@ -30,9 +37,12 @@ const origins = [
 ];
 
 const VALID_SECRET =
+  process.env.SOCKET_BROADCAST_SECRET ||
   process.env.AUTH_SECRET ||
   process.env.NEXTAUTH_SECRET ||
-  "workpulse-marketplace-local-development-secret-key-32chars";
+  (process.env.NODE_ENV !== "production"
+    ? "workpulse-marketplace-local-development-secret-key-32chars"
+    : "");
 
 let ioInstance: Server<
   ClientToServerEvents,
@@ -76,7 +86,7 @@ const server = http.createServer((req, res) => {
   }
 
   // HTTP broadcast endpoint: allows Next.js Server Actions to bridge into real-time WebSockets
-  if (req.method === "POST" && req.url === "/api/socket/broadcast") {
+  if (req.method === "POST" && reqPath === "/api/socket/broadcast") {
     let body = "";
     req.on("data", (chunk) => {
       body += chunk;
@@ -91,14 +101,8 @@ const server = http.createServer((req, res) => {
         const payload = JSON.parse(body);
         const { conversationId, message, counterpartyId, secret, contractId, milestoneId, status, notification } = payload;
 
-        // Verify secret token for internal communication (supports production, fallback, and dedicated secrets)
-        const isAuthorizedSecret =
-          !secret ||
-          secret === VALID_SECRET ||
-          secret === "kSm1x2Ul3j8r1x01Q28I792MTFOYR/eydH4d9jLdDF8=" ||
-          secret === "workpulse-marketplace-local-development-secret-key-32chars";
-
-        if (!isAuthorizedSecret) {
+        // Require a valid, non-empty internal broadcast secret
+        if (!verifyBroadcastSecret(secret, VALID_SECRET)) {
           res.writeHead(401, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ success: false, error: "Unauthorized" }));
           return;
@@ -205,7 +209,34 @@ const io = new Server<
 });
 
 ioInstance = io;
-setupSocketHandlers(io);
+
+const redisUrl =
+  process.env.REDIS_URL?.trim() || process.env.UPSTASH_REDIS_URL?.trim();
+
+let pubClient: Redis | null = null;
+let subClient: Redis | null = null;
+let presenceStore: PresenceStore | undefined;
+
+if (redisUrl) {
+  pubClient = new Redis(redisUrl, {
+    maxRetriesPerRequest: null,
+    enableReadyCheck: false,
+  });
+  subClient = pubClient.duplicate();
+  pubClient.on("error", (err) => {
+    console.error("[WorkPulse Socket Redis Pub Error]:", err.message);
+  });
+  subClient.on("error", (err) => {
+    console.error("[WorkPulse Socket Redis Sub Error]:", err.message);
+  });
+  io.adapter(createAdapter(pubClient, subClient));
+  presenceStore = new RedisPresenceStore(pubClient);
+  console.log("[WorkPulse Socket.IO] Redis adapter & distributed presence enabled.");
+} else {
+  console.log("[WorkPulse Socket.IO] Single-instance mode (REDIS_URL not set).");
+}
+
+setupSocketHandlers(io, { presenceStore });
 
 server.listen(PORT, () => {
   console.log(`[WorkPulse Socket.IO] Real-Time Messaging Server running on port ${PORT}`);
@@ -216,9 +247,14 @@ server.listen(PORT, () => {
 const shutdown = () => {
   console.log("[WorkPulse Socket.IO] Shutting down WebSocket server...");
   io.close(() => {
-    server.close(() => {
-      console.log("[WorkPulse Socket.IO] Server closed cleanly.");
-      process.exit(0);
+    Promise.allSettled([
+      pubClient ? pubClient.quit() : Promise.resolve(),
+      subClient ? subClient.quit() : Promise.resolve(),
+    ]).finally(() => {
+      server.close(() => {
+        console.log("[WorkPulse Socket.IO] Server closed cleanly.");
+        process.exit(0);
+      });
     });
   });
 };

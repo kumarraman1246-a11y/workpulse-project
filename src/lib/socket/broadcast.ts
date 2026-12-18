@@ -2,9 +2,12 @@ import { ChatMessageDto } from "../actions/message";
 import { getSocketServerUrl } from "./client";
 
 const SECRET =
+  process.env.SOCKET_BROADCAST_SECRET ||
   process.env.AUTH_SECRET ||
   process.env.NEXTAUTH_SECRET ||
-  "workpulse-marketplace-local-development-secret-key-32chars";
+  (process.env.NODE_ENV !== "production"
+    ? "workpulse-marketplace-local-development-secret-key-32chars"
+    : "");
 
 async function postToSocketBroadcast(
   payload: Record<string, unknown>,

@@ -197,3 +197,13 @@ docker compose down
 ### Remaining Limitations / Pending Manual Checks
 - **Interactive two-browser real-time messaging & browser login UI:** Socket.IO auth handshake, polling transport, and internal `web -> socket` reachability were verified via CLI/scripts; end-to-end two-tab browser message delivery and full interactive browser login/logout were not clicked through in a live browser.
 - **MCP OAuth token signing in `.env`:** `.env` currently does not define `MCP_OAUTH_SIGNING_SECRET`, which must be set before executing live OAuth token issuance inside the `NODE_ENV=production` container.
+
+---
+
+## 16. Vercel Multi-Service Staging (`vercel.json` + Upstash Redis)
+
+For Vercel-only staging deployments (`vercel.json` `services`):
+- `web` runs with `framework: "nextjs"` and receives `INTERNAL_SOCKET_URL` via Vercel service `bindings`.
+- `socket` runs `Dockerfile.socket` with `runtime: "container"` and dynamically binds to Vercel's injected `PORT` (while `compose.yaml` preserves `PORT=3001` for local Docker).
+- Browser Socket.IO clients (`src/lib/socket/client.ts`) automatically use `transports: ["websocket"]` on non-localhost HTTPS hosts and refresh tokens on `reconnect_attempt`.
+- Set `REDIS_URL` (e.g., Upstash `rediss://...`) plus `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Vercel staging environment variables to enable `@socket.io/redis-adapter`, `RedisPresenceStore`, and shared rate limiting across instances. Set `SOCKET_BROADCAST_SECRET` (or share `AUTH_SECRET`) for `/api/socket/broadcast` authentication.

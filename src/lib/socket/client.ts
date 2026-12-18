@@ -27,7 +27,7 @@ export function getSocketServerUrl(): string {
     return process.env.NEXT_PUBLIC_SOCKET_URL.replace(/\/$/, "");
   }
 
-  // 2. Server-side environment variable (for Server Actions on Vercel)
+  // 2. Server-side environment variable (for Vercel Service Bindings or custom URL)
   if (process.env.SOCKET_SERVER_URL) {
     return process.env.SOCKET_SERVER_URL.replace(/\/$/, "");
   }
@@ -40,21 +40,40 @@ export function getSocketServerUrl(): string {
       const protocol = window.location.protocol;
       return `${protocol}//${hostname}:3001`;
     }
-    // If running on Render directly, Socket.IO is on standard port 443 of the same host
-    if (hostname.includes("onrender.com")) {
-      return `${window.location.protocol}//${hostname}`;
-    }
-    // On Vercel or any other domain, connect to the persistent Render WebSocket service
-    return "https://workplace-next-js.onrender.com";
+    // Same-origin WebSocket routing on Vercel (/socket.io/* rewrite) or Render
+    return window.location.origin;
   }
 
-  // 4. Server-side fallback (Vercel serverless functions dispatching internal broadcasts)
-  if (process.env.VERCEL || process.env.NODE_ENV === "production") {
-    return "https://workplace-next-js.onrender.com";
+  // 4. Server-side fallback
+  if (process.env.INTERNAL_SOCKET_URL) {
+    return process.env.INTERNAL_SOCKET_URL.replace(/\/$/, "");
   }
 
   // Local server fallback
   return "http://localhost:3001";
+}
+
+/**
+ * Selects WebSocket-only transport for Vercel Fluid Compute deployments (where
+ * HTTP long-polling cannot rely on sticky sessions), while preserving polling +
+ * websocket fallback for local development.
+ */
+export function getSocketTransports(
+  socketUrl: string
+): Array<"websocket" | "polling"> {
+  if (process.env.NEXT_PUBLIC_SOCKET_WEBSOCKET_ONLY === "true") {
+    return ["websocket"];
+  }
+  try {
+    const parsed = new URL(socketUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1") {
+      return ["websocket", "polling"];
+    }
+    return ["websocket"];
+  } catch {
+    return ["websocket", "polling"];
+  }
 }
 
 /**
@@ -131,12 +150,13 @@ export async function getSocket(token?: string, explicitUserId?: string): Promis
       }
 
       const socketUrl = getSocketServerUrl();
+      const transports = getSocketTransports(socketUrl);
 
       socketInstance = io(socketUrl, {
         auth: {
           token: activeToken,
         },
-        transports: ["websocket", "polling"],
+        transports,
         reconnection: true,
         reconnectionAttempts: 25,
         reconnectionDelay: 1000,
@@ -144,6 +164,14 @@ export async function getSocket(token?: string, explicitUserId?: string): Promis
         timeout: 10000,
         withCredentials: true,
         autoConnect: true,
+      });
+
+      socketInstance.io.on("reconnect_attempt", async () => {
+        const freshData = await fetchSocketToken();
+        if (freshData && socketInstance) {
+          currentConnectedUserId = freshData.userId;
+          socketInstance.auth = { token: freshData.token };
+        }
       });
 
       socketInstance.on("connect_error", async (err) => {
